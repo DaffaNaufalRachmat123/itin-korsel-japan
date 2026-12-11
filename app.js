@@ -382,16 +382,6 @@ async function sync() {
     const csv=await response.text(), candidate=readItinerary(csv);
     const missingDays=[...baseline.keys()].filter(day=>!candidate.has(day));
     if (missingDays.length) throw new Error(`Tanggal inti hilang: ${missingDays.map(d=>dateLabel.format(new Date(d))).join(', ')}.`);
-    const fields=['activity','vendor','remarks','start','end'];
-    for (const [iso,rows] of candidate) {
-      const original=baseline.get(iso) || [];
-      const changed=Array.from({length:Math.max(original.length,rows.length)},(_,i)=>i)
-        .find(i=>fields.some(key=>normalize(rows[i]?.[key])!==normalize(original[i]?.[key])));
-      if (changed!==undefined) {
-        const entry=original[changed] || rows[changed];
-        throw new Error(`${dateLabel.format(new Date(iso))}, ${entry.start} – ${entry.activity}: waktu, urutan, lokasi atau rincian rute berubah. Rute baru belum diverifikasi.`);
-      }
-    }
     data=candidate; if(!data.has(date)) date=data.keys().next().value; render();
     let saved=true; try { localStorage.setItem(storageKey,JSON.stringify({time:Date.now(),csv})); } catch {saved=false;}
     $('status').textContent=`${candidate.size} tanggal tersinkron${saved?'':' · cache tidak tersedia'}. Jadwal belum diverifikasi.`;
