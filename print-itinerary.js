@@ -189,32 +189,6 @@ window.installItineraryPrint = ({readDays}) => {
     return [...groups,...transfers.values()].sort((a,b)=>a.order-b.order);
   }
 
-  // Keep the entire route on the main panel. Add a closer view of consecutive
-  // stops when their actual geometry fits at neighborhood scale.
-  function details(panel,w,h) {
-    const minZoom=13;
-    const view=fit(panel,w,h);
-    if (!view || view.zoom>=minZoom) return [];
-    const {title,pins,parts}=panel, results=[];
-    const panelFor=stops=>{
-      const ids=new Set(stops.map(pin=>pin.number));
-      return {title:`${title} · detail #${stops[0].number}–${stops.at(-1).number}`,pins:stops,
-        parts:parts.filter(part=>ids.has(part.from) && ids.has(part.to))};
-    };
-    for (let start=0;start<pins.length-1;) {
-      let end=start+1, detail;
-      for (;end<pins.length;end++) {
-        if (pins[end].number!==pins[end-1].number+1) break;
-        const candidate=panelFor(pins.slice(start,end+1));
-        if (fit(candidate,w,h).zoom<minZoom) break;
-        if (candidate.parts.length) detail=candidate;
-      }
-      if (detail) results.push(detail);
-      start=Math.max(start+1,end-1);
-    }
-    return results;
-  }
-
   function renderMaps(day,section,lifecycles) {
     const ordered=panels(day);
     const grid=make('div',null,'trip-print-grid');
@@ -223,8 +197,6 @@ window.installItineraryPrint = ({readDays}) => {
       const compact=ordered.length>1 && panel.pins.length===1 && !panel.parts.length;
       const w=compact?(width-gap)/2:width;
       drawLocal(panel,w,compact?213:panelHeight(panel,w,panel.transfer?330:352));
-      if (panel.transfer) continue;
-      for (const detail of details(panel,width,280)) drawLocal(detail,width,panelHeight(detail,width,280));
     }
     section.append(grid);
     const legend=make('div',null,'trip-print-legend'); legend.append(make('strong','Legenda:'));
