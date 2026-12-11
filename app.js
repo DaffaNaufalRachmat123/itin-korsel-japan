@@ -366,7 +366,7 @@ function drawMap() {
   pinOverlay=drawPins(pins);
   const fit=()=>{
     if (bounds.isEmpty()) {map.setCenter({lat:35.6812,lng:139.7671}); map.setZoom(5);}
-    else if (bounds.getNorthEast().equals(bounds.getSouthWest())) {map.setCenter(bounds.getCenter()); map.setZoom(13);}
+    else if (bounds.getNorthEast()?.equals(bounds.getSouthWest())) {map.setCenter(bounds.getCenter()); map.setZoom(13);}
     else map.fitBounds(bounds,70);
   };
   $('fit-map').hidden=false; $('fit-map').onclick=fit; fit();
@@ -416,7 +416,7 @@ window.installItineraryPrint({readDays:selected=>[...data].filter(([iso])=>!sele
     const links=entry.mapPin?.route || geometry.filter(part=>part.entry===entry);
     return {number:i+1,position:pinPosition(entry),approx:entry.approx || entry.mapPin?.area,
       title:entry.activity,time:[entry.start,entry.end].filter(Boolean).join('–'),
-      details:[entry.vendor,entry.mapPin?.note,links.length?modesFor(links):null,...new Set(links.map(part=>part.alternative).filter(Boolean)),entry.remarks,entry.pending,entry.idr,entry.local].filter(Boolean).join(' · ')};
+      details:[entry.vendor,entry.mapPin?.note,links.length?modesFor(links):null,links.some(part=>part.alternative)?'Rute alternatif':null,entry.remarks,entry.pending,entry.idr,entry.local].filter(Boolean).join(' · ')};
   });
   const indexOfId=id=>number(entries.find(e=>e.id===id));
   const areas=printAreas[iso]?.map(([title,from,to,extra=[]])=>[title,indexOfId(from),indexOfId(to),extra.map(indexOfId)]);
