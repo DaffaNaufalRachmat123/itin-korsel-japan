@@ -1,6 +1,6 @@
 .trip-print {
   box-sizing: border-box;
-  width: min(100% - 20px, 760px);
+  width: min(100% - 20px, 784px);
   max-width: none;
   max-height: min(94dvh, 100dvh - 20px);
   padding: 0;
@@ -28,14 +28,14 @@ body.showing-itinerary-print { overflow: hidden; }
 .trip-print-toolbar [role=status] { flex-basis: 100%; color: #594a52; }
 .trip-print-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .trip-print-scroll:focus-visible { outline: 2px solid #81294b; outline-offset: -2px; }
-.trip-print-paper { box-sizing: border-box; width: 100%; max-width: 714px; margin: auto; padding: 12px; font: 12px/1.35 system-ui; color: #2a2327; }
+.trip-print-paper { box-sizing: border-box; width: 100%; max-width: 742px; margin: auto; padding: 12px; font: 12px/1.35 system-ui; color: #2a2327; }
 .trip-print-day { margin: 0 0 20px; }
 .trip-print-day :is(h1, h2, p, figure, ol) { margin: 0; }
 .trip-print-heading { break-after: avoid; }
 .trip-print-day h1 { font: bold 20px/1.2 system-ui; letter-spacing: normal; }
 .trip-print-title { color: #81294b; font-weight: 700; }
-.trip-print-grid { display: block; }
-.trip-print-figure { break-inside: avoid; width: 100%; }
+.trip-print-grid { display: block; text-align: center; }
+.trip-print-figure { break-inside: avoid; width: 100%; text-align: start; }
 .trip-print-day .trip-print-figure { margin-bottom: 8px; }
 .trip-print-compact { display: inline-block; width: calc((100% - 12px) / 2); vertical-align: top; }
 .trip-print-compact + .trip-print-compact { margin-left: 12px; }
@@ -43,7 +43,7 @@ body.showing-itinerary-print { overflow: hidden; }
 .trip-print-frame { position: relative; isolation: isolate; overflow: hidden; outline: 1px solid #bac8cb; outline-offset: -1px; background: #edf3f4; }
 .trip-print-frame > svg, .trip-print-basemap { position: absolute; inset: 0; width: 100%; height: 100%; }
 .trip-print-frame > svg { z-index: 1; pointer-events: none; }
-.trip-print-map-mount { position: absolute; top: 0; left: 0; transform-origin: top left; transform: scale(var(--trip-map-scale, 1)); }
+.trip-print-map-mount { position: absolute; top: 0; left: 0; transform-origin: top left; transform: scale(calc(var(--trip-preview-scale, 1) * var(--trip-map-zoom, 1))); }
 .trip-print-map-loading { position: fixed; opacity: 0; pointer-events: none; }
 .trip-print-map-note { position: absolute; left: 3px; z-index: 2; background: #fff; padding: 1px 3px; font: 8px/1.2 system-ui; }
 .trip-print-map-note { top: 2px; }
@@ -64,15 +64,15 @@ body.showing-itinerary-print { overflow: hidden; }
   .trip-print-timeline li { grid-template-columns: 20px 52px minmax(0, 1fr); }
 }
 
-@page { size: A4; margin: 10mm; }
+@page { size: A4 portrait; margin: 10mm; }
 @media print {
-  body.printing-itinerary { display: block !important; background: white !important; margin: 0 !important; height: auto !important; overflow: visible !important; min-width: 0 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  html:has(> body.printing-itinerary), body.printing-itinerary { display: block !important; background: white !important; margin: 0 !important; padding: 0 !important; width: auto !important; max-width: none !important; height: auto !important; overflow: visible !important; min-width: 0 !important; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   body.printing-itinerary > :not(.trip-print) { display: none !important; }
-  body.printing-itinerary > .trip-print { position: static; display: block; inset: auto; overflow: visible; max-height: none; max-width: none; width: 690px; height: auto; margin: 0 auto; padding: 0; border: 0; border-radius: 0; }
+  body.printing-itinerary > .trip-print { position: static; display: block; inset: auto; overflow: visible; max-height: none; max-width: 190mm; width: 100%; height: auto; margin: 0 auto; padding: 0; border: 0; border-radius: 0; }
   .printing-itinerary .trip-print::backdrop, .printing-itinerary .trip-print-toolbar { display: none; }
   .printing-itinerary .trip-print-scroll { display: block; overflow: visible; }
-  .printing-itinerary .trip-print-paper { padding: 0; }
-  .printing-itinerary .trip-print-map-mount { transform: none; }
+  .printing-itinerary .trip-print-paper { max-width: none; padding: 0; }
+  .printing-itinerary .trip-print-map-mount { --trip-preview-scale: 1 !important; }
   .printing-itinerary .trip-print-day { break-before: page; margin: 0; }
   .printing-itinerary .trip-print-day:first-child { break-before: auto; }
   .printing-itinerary .trip-print[data-format=text] .trip-print-day { break-before: auto; margin-bottom: 16px; }

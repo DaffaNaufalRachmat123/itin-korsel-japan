@@ -23,7 +23,8 @@ window.installItineraryPrint = ({readDays}) => {
   const save=make('button','Cetak / Simpan PDF'), close=make('button','Tutup');
   const status=make('span'); status.setAttribute('role','status');
   toolbar.append(choice,format,save,close,status); scroll.append(paper); dialog.append(toolbar,scroll); document.body.append(dialog);
-  const width=690, gap=12;
+  // 190mm at 96 CSS pixels per inch: A4 minus the two 10mm margins.
+  const width=718, gap=12;
   const modes={WALKING:['Jalan kaki','#087d31'],TRAIN:['Kereta','#003bd6',1],SUBWAY:['Subway','#a10048',1],
     TRAM:['Trem','#2654ad',1],KTX:['KTX','#7900ad',1],SHINKANSEN:['Shinkansen','#7900ad',1],
     AREX:['AREX','#007b8c',1],BUS:['Bus','#a54500'],TAXI:['Taksi','#805218'],FLIGHT:['Pesawat (skema)','#466580']};
@@ -44,9 +45,15 @@ window.installItineraryPrint = ({readDays}) => {
     }
     if (!Number.isFinite(left)) return null;
     const cx=(left+right)/2, cy=(top+bottom)/2;
-    const zoom=Math.max(0,Math.min(left===right && top===bottom?17:18,
-      Math.floor(Math.log2(Math.min((w-52)/Math.max(right-left,1e-9),(h-52)/Math.max(bottom-top,1e-9))))));
+    const zoom=Math.max(0,Math.min(21,
+      Math.log2(Math.min((w-44)/Math.max(right-left,1e-9),(h-44)/Math.max(bottom-top,1e-9)))));
     return {cx,cy,zoom};
+  };
+  const panelHeight=(panel,w,base)=>{
+    // Use the taller A4 canvas when height, rather than width, limits the map.
+    const normal=fit(panel,w,base), tall=fit(panel,w,484);
+    if (!normal || !tall || tall.zoom-normal.zoom<.18) return base;
+    return Math.min(484,Math.ceil(44+(base-44)*2**(tall.zoom-normal.zoom)));
   };
   const loadGoogleMaps=signal=>new Promise(resolve=>{
     if (window.google?.maps?.Map) {resolve(window.google.maps); return;}
@@ -73,6 +80,9 @@ window.installItineraryPrint = ({readDays}) => {
     const view=fit(panel,w,h);
     if (!view) { frame.prepend(make('p','Lokasi belum tersedia.','trip-print-map-note')); return; }
     const {cx,cy,zoom}=view;
+    // Raster Maps uses integer zooms. Render the matching smaller viewport at
+    // the lower tile zoom, then scale it with the SVG to fill the fractional fit.
+    const rasterZoom=Math.floor(zoom), magnify=2**(zoom-rasterZoom);
     const center={lat:Math.atan(Math.sinh((.5-cy/256)*2*Math.PI))*180/Math.PI,lng:cx*360/256-180};
     const locate=position=>{
       const [px,py]=mercator(position), scale=2**zoom;
@@ -114,10 +124,11 @@ window.installItineraryPrint = ({readDays}) => {
         if (signal.aborted) return false;
         if (maps) {
           const mount=make('div',null,'trip-print-map-mount trip-print-map-loading');
-          mount.style.width=`${w}px`; mount.style.height=`${h}px`; backdrop.append(mount);
-          const resize=()=>mount.style.setProperty('--trip-map-scale',frame.clientWidth/w);
+          mount.style.width=`${w/magnify}px`; mount.style.height=`${h/magnify}px`;
+          mount.style.setProperty('--trip-map-zoom',magnify); backdrop.append(mount);
+          const resize=()=>mount.style.setProperty('--trip-preview-scale',frame.getBoundingClientRect().width/w);
           const observer=new ResizeObserver(resize); observer.observe(frame); resize();
-          const map=new maps.Map(mount,{center,zoom,renderingType:'RASTER',mapTypeId:'roadmap',
+          const map=new maps.Map(mount,{center,zoom:rasterZoom,renderingType:'RASTER',mapTypeId:'roadmap',
             disableDefaultUI:true,gestureHandling:'none',keyboardShortcuts:false,clickableIcons:false});
           signal.addEventListener('abort',()=>{observer.disconnect(); maps.event.clearInstanceListeners(map); mount.remove();},{once:true});
           // Keep the rendered Google map and its attribution in the document for browser printing.
@@ -210,9 +221,10 @@ window.installItineraryPrint = ({readDays}) => {
     const drawLocal=(panel,w,h)=>drawPanel(grid,panel,w,h,lifecycles);
     for (const panel of ordered) {
       const compact=ordered.length>1 && panel.pins.length===1 && !panel.parts.length;
-      drawLocal(panel,compact?(width-gap)/2:width,compact?213:panel.transfer?330:352);
+      const w=compact?(width-gap)/2:width;
+      drawLocal(panel,w,compact?213:panelHeight(panel,w,panel.transfer?330:352));
       if (panel.transfer) continue;
-      for (const detail of details(panel,width,280)) drawLocal(detail,width,280);
+      for (const detail of details(panel,width,280)) drawLocal(detail,width,panelHeight(detail,width,280));
     }
     section.append(grid);
     const legend=make('div',null,'trip-print-legend'); legend.append(make('strong','Legenda:'));
