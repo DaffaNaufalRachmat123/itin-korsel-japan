@@ -163,7 +163,8 @@ function enrich(iso,rows,{original=false}={}) {
   const byId=new Map(entries.map(entry=>[entry.id,entry]));
   for (const entry of entries) {
     if (entry.position) continue;
-    const destination=byId.get(window.routePinReferences[entry.id]);
+    const targetId=window.routePinReferences[entry.id];
+    const destination=targetId===undefined?null:byId.get(targetId);
     const area=window.areaPinReferences[entry.id];
     if (destination?.position) {
       const parts=connected.filter(part=>part.entry===destination);
@@ -248,13 +249,14 @@ function showDetail(entry,index) {
 
 function render() {
   activeDay=enrich(date,data.get(date));
+  $('open-print').dataset.day=date;
   $('detail').hidden=true;
   $('dates').replaceChildren(...[...data.keys()].map(iso=>{
     const button=document.createElement('button'); button.type='button'; button.textContent=dateLabel.format(new Date(iso));
     button.setAttribute('aria-pressed',String(iso===date)); button.onclick=()=>{date=iso;render(); $('dates').querySelector('[aria-pressed=true]').focus();}; return button;
   }));
   $('day-date').textContent=dayLabel.format(new Date(date));
-  $('day-title').textContent=({'2027-03-24':'Jakarta → Incheon','2027-03-25':'Incheon → Seoul → Busan','2027-03-26':'Busan','2027-03-27':'Busan → Seoul','2027-03-28':'Seoul · Anguk & Yeouido','2027-03-29':'Seoul · Seongsu & Jamsil','2027-03-30':'Seoul → Osaka','2027-03-31':'Osaka','2027-04-01':'Osaka → Nara → Kyoto','2027-04-02':'Kyoto → Tokyo','2027-04-03':'Tokyo · Sakura & Asakusa','2027-04-04':'Tokyo · Shinjuku & Shibuya','2027-04-05':'Tokyo · Toyosu & keberangkatan'})[date] || 'Itinerary harian';
+  $('day-title').textContent=dayTitles[date] || 'Itinerary harian';
   $('budget').textContent=`Budget tercatat: ${totals(activeDay.entries)}`;
   $('coverage').textContent=`${activeDay.count}/${activeDay.total} rute utama terpetakan · bukan verifikasi jadwal`;
   $('stops').replaceChildren(...activeDay.entries.map((entry,i)=>{
@@ -396,6 +398,32 @@ async function sync() {
   } catch (error) { $('status').textContent=`${error.message} Data sebelumnya tetap tampil.`; }
   finally { $('sync').disabled=false; }
 }
+
+const dayTitles={'2027-03-24':'Jakarta → Incheon','2027-03-25':'Incheon → Seoul → Busan','2027-03-26':'Busan','2027-03-27':'Busan → Seoul','2027-03-28':'Seoul · Anguk & Yeouido','2027-03-29':'Seoul · Seongsu & Jamsil','2027-03-30':'Seoul → Osaka','2027-03-31':'Osaka','2027-04-01':'Osaka → Nara → Kyoto → Osaka','2027-04-02':'Osaka → Kyoto → Tokyo','2027-04-03':'Tokyo · Sakura & Asakusa','2027-04-04':'Tokyo · Shinjuku & Shibuya','2027-04-05':'Tokyo · Toyosu & keberangkatan'};
+const printAreas={
+  '2027-03-24':[['Jakarta · CGK',3,3],['Incheon · ICN',3.1,3.1]],
+  '2027-03-25':[['Incheon / Seoul',6,8],['Busan',9,18]],
+  '2027-03-27':[['Busan',36,39],['Seoul',40,46]],
+  '2027-03-30':[['Seoul / Incheon',81,88],['Osaka / Kansai',90,100,[89]]],
+  '2027-04-01':[['Osaka',117,117,[131,132]],['Nara',118,123],['Kyoto',124,130]],
+  '2027-04-02':[['Osaka',135,135],['Kyoto',136,146],['Tokyo',147,152]]
+};
+window.installItineraryPrint({getMap:()=>map,readDays:selected=>[...data].filter(([iso])=>!selected || iso===selected).map(([iso,rows])=>{
+  const {entries,geometry}=enrich(iso,rows);
+  const number=entry=>entries.indexOf(entry)+1;
+  const parts=geometry.map(part=>({...part,from:number(part.from),to:number(part.entry)}));
+  const items=entries.map((entry,i)=>{
+    const links=entry.mapPin?.route || geometry.filter(part=>part.entry===entry);
+    return {number:i+1,position:pinPosition(entry),approx:entry.approx || entry.mapPin?.area,
+      title:entry.activity,time:[entry.start,entry.end].filter(Boolean).join('–'),
+      details:[entry.vendor,entry.mapPin?.note,links.length?modesFor(links):null,...new Set(links.map(part=>part.alternative).filter(Boolean)),entry.remarks,entry.pending,entry.idr,entry.local].filter(Boolean).join(' · ')};
+  });
+  const indexOfId=id=>number(entries.find(e=>e.id===id));
+  const areas=printAreas[iso]?.map(([title,from,to,extra=[]])=>[title,indexOfId(from),indexOfId(to),extra.map(indexOfId)]);
+  const transferPins=iso==='2027-03-30'?entries.filter(e=>[87,88,89,90].includes(e.id)).map(number):[];
+  return {date:dayLabel.format(new Date(iso)),title:dayTitles[iso],items,parts,areas,transferPins,budget:totals(entries),
+    note:iso==='2027-04-05'?'Opsi Haneda/Narita belum dipilih; titik ambil bagasi belum ditentukan.':'Jam di itinerary bukan jadwal transportasi yang terverifikasi.'};
+})});
 
 $('sync').onclick=sync;
 render();
