@@ -408,7 +408,7 @@ const printAreas={
   '2027-04-01':[['Osaka',117,117,[131,132]],['Nara',118,123],['Kyoto',124,130]],
   '2027-04-02':[['Osaka',135,135],['Kyoto',136,146],['Tokyo',147,152]]
 };
-window.installItineraryPrint({getMap:()=>map,readDays:selected=>[...data].filter(([iso])=>!selected || iso===selected).map(([iso,rows])=>{
+window.installItineraryPrint({readDays:selected=>[...data].filter(([iso])=>!selected || iso===selected).map(([iso,rows])=>{
   const {entries,geometry}=enrich(iso,rows);
   const number=entry=>entries.indexOf(entry)+1;
   const parts=geometry.map(part=>({...part,from:number(part.from),to:number(part.entry)}));

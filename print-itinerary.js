@@ -1,7 +1,7 @@
 'use strict';
 
 // Shared with itin-korsel. Print uses the exact geometry supplied by each app.
-window.installItineraryPrint = ({readDays,getMap}) => {
+window.installItineraryPrint = ({readDays}) => {
   const trigger=document.getElementById('open-print');
   const make=(tag,text,cls)=>{
     const node=document.createElement(tag);
@@ -26,18 +26,14 @@ window.installItineraryPrint = ({readDays,getMap}) => {
     for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
     return node;
   };
-  let generation=0, current, maps=[], MapsClass;
-  const reset=()=>{generation++; maps.splice(0).forEach(map=>google.maps.event.clearInstanceListeners(map)); paper.replaceChildren(); stage.replaceChildren();};
+  let generation=0, current, mapLibrary;
+  const reset=()=>{generation++; paper.replaceChildren();};
   const mercator=([lat,lng])=>[(lng+180)*256/360,(.5-Math.asinh(Math.tan(lat*Math.PI/180))/(2*Math.PI))*256];
   const valid=p=>p?.length===2 && p.every(Number.isFinite);
-  const waitForTiles=(map)=>new Promise(resolve=>{
-    const finish=ok=>{clearTimeout(timer); if (listener) google.maps.event.removeListener(listener); resolve(ok);};
-    const listener=google.maps.event.addListener(map,'tilesloaded',()=>finish(true));
-    const timer=setTimeout(()=>finish(false),4500);
+  const loadMapLibrary=()=>mapLibrary ||= new Promise(resolve=>{
+    const script=make('script'); script.src='https://cdn.jsdelivr.net/npm/maplibre-gl@5.15.0/dist/maplibre-gl.js';
+    script.onload=()=>resolve(window.maplibregl); script.onerror=()=>resolve(null); document.head.append(script);
   });
-  const stage=make('div',null,'trip-print-stage');
-  stage.hidden=true;
-  document.body.append(stage);
 
   function drawPanel(container,panel,w,h,lifecycles) {
     const {pins,parts,title}=panel, renderId=generation;
@@ -89,18 +85,31 @@ window.installItineraryPrint = ({readDays,getMap}) => {
       const label=svg('text',{x,y:y+.2,'text-anchor':'middle','dominant-baseline':'central',fill:pin.approx?'#6c340f':'white','font-size':9,'font-weight':750});
       label.textContent=pin.number; drawing.append(dot,label);
     }
-    const credit=make('small','Lintasan: © OpenStreetMap contributors / sumber rute itinerary','trip-print-credit'); frame.append(credit);
+    const credit=make('small','OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors','trip-print-credit'); frame.append(credit);
     lifecycles.push(async()=>{
-      if (!MapsClass) {frame.prepend(make('p','Peta dasar tidak tersedia · pin dan lintasan tetap ditampilkan.','trip-print-map-note')); return false;}
-      const surface=make('div',null,'trip-print-surface'); surface.style.width=`${w}px`; surface.style.height=`${h}px`;
-      stage.append(surface);
-      const map=new MapsClass(surface,{center,zoom,disableDefaultUI:true,keyboardShortcuts:false,gestureHandling:'none',clickableIcons:false});
-      maps.push(map);
-      const ready=await waitForTiles(map);
-      if (renderId!==generation) return false;
-      if (ready) backdrop.append(surface);
-      else {surface.remove(); frame.prepend(make('p','Peta dasar tidak tersedia · pin dan lintasan tetap ditampilkan.','trip-print-map-note'));}
-      return ready;
+      let map;
+      try {
+        const library=await loadMapLibrary();
+        if (renderId!==generation) return false;
+        if (library) {
+          // MapLibre uses 512px world tiles; our SVG uses a 256px world at zoom 0.
+          map=new library.Map({container:backdrop,style:'https://tiles.openfreemap.org/styles/positron',
+            center:[center.lng,center.lat],zoom:zoom-1,interactive:false,attributionControl:false,
+            canvasContextAttributes:{preserveDrawingBuffer:true}});
+          const ready=await new Promise(resolve=>{
+            const timer=setTimeout(()=>resolve(map.isStyleLoaded() && map.areTilesLoaded()),10000);
+            map.once('idle',()=>{clearTimeout(timer);resolve(true);});
+          });
+          if (ready && renderId===generation) {
+            const image=make('img'); image.alt='Peta dasar'; image.src=map.getCanvas().toDataURL('image/png');
+            map.remove(); map=null;
+            backdrop.replaceChildren(image); await image.decode(); return true;
+          }
+        }
+      } catch { /* Preserve the vector route and pins if the basemap fails. */ }
+      finally {map?.remove();}
+      if (renderId===generation) frame.prepend(make('p','Peta dasar tidak tersedia · pin dan lintasan tetap ditampilkan.','trip-print-map-note'));
+      return false;
     });
   }
 
@@ -124,10 +133,10 @@ window.installItineraryPrint = ({readDays,getMap}) => {
     const section=make('section',null,'trip-print-day');
     section.append(make('h1',day.date),make('p',day.title,'trip-print-title'));
     const {overview,local}=panels(day);
-    if (overview) drawPanel(section,overview,width,128,lifecycles);
+    if (overview) drawPanel(section,overview,width,114,lifecycles);
     const grid=make('div',null,'trip-print-grid');
     const cols=Math.min(3,Math.max(1,local.length)); grid.style.gridTemplateColumns=`repeat(${cols}, minmax(0,1fr))`;
-    local.forEach(panel=>drawPanel(grid,panel,(width-gap*(cols-1))/cols,overview?202:292,lifecycles));
+    local.forEach(panel=>drawPanel(grid,panel,Math.floor((width-gap*(cols-1))/cols),overview?188:265,lifecycles));
     section.append(grid);
     const legend=make('div',null,'trip-print-legend'); legend.append(make('strong','Legenda:'));
     for (const kind of new Set(day.parts.map(part=>part.kind))) {
@@ -142,7 +151,6 @@ window.installItineraryPrint = ({readDays,getMap}) => {
     if (day.budget) section.append(make('p',`Budget: ${day.budget}`,'trip-print-note'));
     section.append(make('h2','Timeline'));
     const timeline=make('ol',null,'trip-print-timeline');
-    if (day.items.length>8) timeline.classList.add('two-col');
     for (const item of day.items) {
       const row=make('li');
       row.append(make('b',String(item.number),'trip-print-number'),make('time',item.time || '—'));
@@ -150,24 +158,28 @@ window.installItineraryPrint = ({readDays,getMap}) => {
       if (item.details) text.append(make('p',item.details));
       row.append(text); timeline.append(row);
     }
-    section.append(timeline); paper.append(section);
+    if (day.items.length>7) {
+      const columns=make('div',null,'trip-print-columns');
+      const second=make('ol',null,'trip-print-timeline');
+      second.start=Math.ceil(day.items.length/2)+1;
+      second.append(...[...timeline.children].slice(second.start-1));
+      columns.append(timeline,second); section.append(columns);
+    } else section.append(timeline);
+    paper.append(section);
   }
 
   async function prepare() {
     reset(); const id=generation; save.disabled=true;
-    stage.hidden=false;
     status.textContent='Menyiapkan itinerary dan peta…';
     try {
       const days=await readDays(choice.value==='day'?current:null);
       if (id!==generation) return;
-      MapsClass=getMap()?.getDiv()?.isConnected ? google.maps.Map : null;
       const queue=[]; days.forEach(day=>renderDay(day,queue));
       let gaps=0;
-      await Promise.all(Array.from({length:Math.min(6,queue.length)},async()=>{
+      await Promise.all(Array.from({length:Math.min(3,queue.length)},async()=>{
         while (queue.length && id===generation) if (!await queue.shift()()) gaps++;
       }));
       if (id!==generation) return;
-      stage.hidden=true;
       status.textContent=gaps?`Siap dicetak · ${gaps} panel tanpa peta dasar.`:'Siap. Pilih “Save as PDF” di dialog cetak.';
       save.disabled=false;
     } catch (error) {
