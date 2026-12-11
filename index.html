@@ -15,8 +15,8 @@
     <nav id="dates" aria-label="Tanggal itinerary"></nav>
     <div class="layout">
       <section class="map-panel" aria-label="Peta rute harian">
-        <div id="map"></div><p class="map-note" id="map-note" role="status">Memuat peta…</p>
-        <p class="legend" id="legend"><span class="walk">Jalan kaki</span><span class="train">Kereta →</span><span class="subway">Subway →</span><span class="express">Shinkansen / KTX →</span><span class="bus">Bus</span><span class="taxi">Taksi</span> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></p>
+        <div id="map"></div><p class="map-note" id="map-note" role="status">Memuat peta…</p><button type="button" id="fit-map" hidden>Lihat semua rute</button>
+        <p class="legend" id="legend"><span class="walk">Jalan kaki</span><span class="train">Kereta / trem →</span><span class="subway">Subway →</span><span class="express">Shinkansen / KTX →</span><span class="bus">Bus</span><span class="taxi">Taksi</span><span class="flight dashed">Pesawat (skema)</span><span class="taxi dashed">Rute alternatif</span> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a></p>
       </section>
       <aside aria-labelledby="day-title">
         <header class="day"><p class="kicker" id="day-date"></p><h2 id="day-title"></h2><p id="budget"></p><p id="coverage"></p></header>
@@ -31,6 +31,7 @@
   <script defer src="./japan-rail.js"></script>
   <script defer src="./japan-walk.js"></script>
   <script defer src="./photos.js"></script>
+  <script defer src="./connections.js"></script>
   <script defer src="./app.js"></script>
 </body>
 </html>

@@ -17,6 +17,15 @@ window.placeRows = {
   190:['teamLab Planets TOKYO',35.6491,139.7898],193:['Ginza',35.6719,139.7650,true],195:['Akihabara',35.6984,139.7730,true]
 };
 
+// Access points and repeated hotel starts/returns, matched to Sheet1 row IDs.
+window.routeAnchors = {
+  103:['Hotel Chuo Bridge',34.6486,135.5050],117:['Hotel Chuo Bridge',34.6486,135.5050],
+  135:['Hotel Chuo Bridge',34.6486,135.5050],
+  152:['Ace Inn Asakusa',35.72183,139.79502],155:['Ace Inn Asakusa',35.72183,139.79502],
+  169:['Ace Inn Asakusa',35.72183,139.79502],173:['Ace Inn Asakusa',35.72183,139.79502],
+  185:['Ace Inn Asakusa',35.72183,139.79502]
+};
+
 // Ordered station chains checked against the operators' network maps. These describe
 // a line/transfer, not a confirmed departure at the time in the spreadsheet.
 window.japanConnections = {
