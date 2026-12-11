@@ -402,7 +402,7 @@ async function sync() {
 const dayTitles={'2027-03-24':'Jakarta → Incheon','2027-03-25':'Incheon → Seoul → Busan','2027-03-26':'Busan','2027-03-27':'Busan → Seoul','2027-03-28':'Seoul · Anguk & Yeouido','2027-03-29':'Seoul · Seongsu & Jamsil','2027-03-30':'Seoul → Osaka','2027-03-31':'Osaka','2027-04-01':'Osaka → Nara → Kyoto → Osaka','2027-04-02':'Osaka → Kyoto → Tokyo','2027-04-03':'Tokyo · Sakura & Asakusa','2027-04-04':'Tokyo · Shinjuku & Shibuya','2027-04-05':'Tokyo · Toyosu & keberangkatan'};
 const printAreas={
   '2027-03-24':[['Jakarta · CGK',3,3],['Incheon · ICN',3.1,3.1]],
-  '2027-03-25':[['Incheon / Seoul',6,8],['Busan',9,18]],
+  '2027-03-25':[['Incheon → Seoul',6,8],['Busan',9,18]],
   '2027-03-27':[['Busan',36,39],['Seoul',40,46]],
   '2027-03-30':[['Seoul / Incheon',81,88],['Osaka / Kansai',90,100,[89]]],
   '2027-04-01':[['Osaka',117,117,[131,132]],['Nara',118,123],['Kyoto',124,130]],
@@ -420,14 +420,16 @@ window.installItineraryPrint({readDays:selected=>[...data].filter(([iso])=>!sele
   });
   const indexOfId=id=>number(entries.find(e=>e.id===id));
   const areas=printAreas[iso]?.map(([title,from,to,extra=[]])=>[title,indexOfId(from),indexOfId(to),extra.map(indexOfId)]);
-  const transferPins=iso==='2027-03-30'?entries.filter(e=>[87,88,89,90].includes(e.id)).map(number):[];
-  return {date:dayLabel.format(new Date(iso)),title:dayTitles[iso],items,parts,areas,transferPins,budget:totals(entries),
+  const transferTitles=iso==='2027-03-25'?{[`${indexOfId(8)}:${indexOfId(9)}`]:'Seoul → Busan'}:
+    iso==='2027-03-30'?{[`${indexOfId(87)}:${indexOfId(90)}`]:'Incheon (ICN) → Kansai (KIX)'}:null;
+  return {date:dayLabel.format(new Date(iso)),title:dayTitles[iso],items,parts,areas,transferTitles,budget:totals(entries),
     note:iso==='2027-04-05'?'Opsi Haneda/Narita belum dipilih; titik ambil bagasi belum ditentukan.':'Jam di itinerary bukan jadwal transportasi yang terverifikasi.'};
 })});
 
 $('sync').onclick=sync;
 render();
 window.initItineraryMap=()=>{
+  window.dispatchEvent(new Event('itinerary-google-maps-ready'));
   map=new google.maps.Map($('map'),{center:{lat:36.5,lng:131},zoom:5,maxZoom:17,streetViewControl:false,mapTypeControl:false,fullscreenControl:true,clickableIcons:false});
   popup=new google.maps.InfoWindow(); drawMap();
 };

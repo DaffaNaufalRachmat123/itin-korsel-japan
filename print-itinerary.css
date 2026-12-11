@@ -43,12 +43,9 @@ body.showing-itinerary-print { overflow: hidden; }
 .trip-print-frame { position: relative; isolation: isolate; overflow: hidden; outline: 1px solid #bac8cb; outline-offset: -1px; background: #edf3f4; }
 .trip-print-frame > svg, .trip-print-basemap { position: absolute; inset: 0; width: 100%; height: 100%; }
 .trip-print-frame > svg { z-index: 1; pointer-events: none; }
-.trip-print-basemap img { display: block; width: 100%; height: 100%; }
-.trip-print-map-mount { position: absolute; top: 0; left: 0; }
-.trip-print-basemap canvas { position: absolute; top: 0; left: 0; }
-.trip-print-basemap .maplibregl-control-container { display: none; }
-.trip-print-credit, .trip-print-map-note { position: absolute; left: 3px; z-index: 2; background: #fff; padding: 1px 3px; font: 8px/1.2 system-ui; }
-.trip-print-credit { bottom: 3px; }
+.trip-print-map-mount { position: absolute; top: 0; left: 0; transform-origin: top left; transform: scale(var(--trip-map-scale, 1)); }
+.trip-print-map-loading { position: fixed; opacity: 0; pointer-events: none; }
+.trip-print-map-note { position: absolute; left: 3px; z-index: 2; background: #fff; padding: 1px 3px; font: 8px/1.2 system-ui; }
 .trip-print-map-note { top: 2px; }
 .trip-print-legend { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 10px; margin: 4px 0; font-size: 11px; }
 .trip-print-legend i { display: inline-block; width: 17px; vertical-align: middle; margin-right: 4px; border-top: 3px solid currentColor; }
@@ -75,6 +72,7 @@ body.showing-itinerary-print { overflow: hidden; }
   .printing-itinerary .trip-print::backdrop, .printing-itinerary .trip-print-toolbar { display: none; }
   .printing-itinerary .trip-print-scroll { display: block; overflow: visible; }
   .printing-itinerary .trip-print-paper { padding: 0; }
+  .printing-itinerary .trip-print-map-mount { transform: none; }
   .printing-itinerary .trip-print-day { break-before: page; margin: 0; }
   .printing-itinerary .trip-print-day:first-child { break-before: auto; }
   .printing-itinerary .trip-print[data-format=text] .trip-print-day { break-before: auto; margin-bottom: 16px; }

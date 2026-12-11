@@ -17,6 +17,7 @@ window.installItineraryPrint = ({readDays}) => {
   const paper=make('div',null,'trip-print-paper');
   const choice=make('select'); choice.setAttribute('aria-label','Tanggal yang dicetak');
   for (const [value,label] of [['all','Semua tanggal'],['day','Tanggal aktif']]) choice.add(new Option(label,value));
+  choice.value='day';
   const format=make('select'); format.setAttribute('aria-label','Format cetak');
   for (const [value,label] of [['color','Timeline + peta berwarna'],['mono','Timeline + peta hitam putih'],['text','Timeline saja']]) format.add(new Option(label,value));
   const save=make('button','Cetak / Simpan PDF'), close=make('button','Tutup');
@@ -31,7 +32,7 @@ window.installItineraryPrint = ({readDays}) => {
     for (const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
     return node;
   };
-  let generation=0, current, mapLibrary, mapStyle, renderController;
+  let generation=0, current, renderController;
   const reset=()=>{generation++; renderController?.abort(); paper.replaceChildren(); scroll.scrollTop=0;};
   const mercator=([lat,lng])=>[(lng+180)*256/360,(.5-Math.asinh(Math.tan(lat*Math.PI/180))/(2*Math.PI))*256];
   const valid=p=>p?.length===2 && p.every(Number.isFinite);
@@ -44,23 +45,21 @@ window.installItineraryPrint = ({readDays}) => {
     if (!Number.isFinite(left)) return null;
     const cx=(left+right)/2, cy=(top+bottom)/2;
     const zoom=Math.max(0,Math.min(left===right && top===bottom?17:18,
-      Math.log2(Math.min((w-52)/Math.max(right-left,1e-9),(h-52)/Math.max(bottom-top,1e-9)))));
+      Math.floor(Math.log2(Math.min((w-52)/Math.max(right-left,1e-9),(h-52)/Math.max(bottom-top,1e-9))))));
     return {cx,cy,zoom};
   };
-  const loadMapLibrary=()=>mapLibrary ||= new Promise(resolve=>{
-    const script=make('script'); script.src='https://cdn.jsdelivr.net/npm/maplibre-gl@5.15.0/dist/maplibre-gl.js';
-    const timer=setTimeout(()=>resolve(null),8000);
-    const finish=library=>{clearTimeout(timer); resolve(library);};
-    script.onload=()=>finish(window.maplibregl); script.onerror=()=>finish(null); document.head.append(script);
+  const loadGoogleMaps=signal=>new Promise(resolve=>{
+    if (window.google?.maps?.Map) {resolve(window.google.maps); return;}
+    const ready=()=>finish(window.google?.maps);
+    const abort=()=>finish(null);
+    const timer=setTimeout(abort,12000);
+    function finish(maps) {
+      clearTimeout(timer); signal.removeEventListener('abort',abort);
+      window.removeEventListener('itinerary-google-maps-ready',ready); resolve(maps);
+    }
+    signal.addEventListener('abort',abort,{once:true});
+    window.addEventListener('itinerary-google-maps-ready',ready,{once:true});
   });
-  const loadMapStyle=()=>mapStyle ||= fetch('https://tiles.openfreemap.org/styles/bright',{signal:AbortSignal.timeout(15000)})
-    .then(response=>{if (!response.ok) throw new Error(`Peta dasar: ${response.status}`); return response.json();})
-    .then(style=>{
-      // Keep road/place labels; skip decorative icons and their sprite request.
-      delete style.sprite;
-      for (const layer of style.layers) if (layer.type==='symbol') delete layer.layout?.['icon-image'];
-      return style;
-    }).catch(()=>{mapStyle=null; return null;});
 
   function drawPanel(container,panel,w,h,lifecycles) {
     const {pins,parts,title}=panel, signal=renderController.signal;
@@ -109,54 +108,74 @@ window.installItineraryPrint = ({readDays}) => {
       const label=svg('text',{x,y:y+.2,'text-anchor':'middle','dominant-baseline':'central',fill:pin.approx?'#6c340f':'white','font-size':11,'font-weight':750});
       label.textContent=pin.number; drawing.append(dot,label);
     }
-    const credit=make('small','OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors','trip-print-credit'); frame.append(credit);
     lifecycles.push(async()=>{
-      let map;
       try {
-        const [library,style]=await Promise.all([loadMapLibrary(),loadMapStyle()]);
+        const maps=await loadGoogleMaps(signal);
         if (signal.aborted) return false;
-        if (library && style) {
-          const mount=make('div',null,'trip-print-map-mount');
+        if (maps) {
+          const mount=make('div',null,'trip-print-map-mount trip-print-map-loading');
           mount.style.width=`${w}px`; mount.style.height=`${h}px`; backdrop.append(mount);
-          // MapLibre uses 512px world tiles; our SVG uses a 256px world at zoom 0.
-          map=new library.Map({container:mount,style:structuredClone(style),
-            center:[center.lng,center.lat],zoom:zoom-1,minZoom:-1,pixelRatio:2,renderWorldCopies:false,
-            interactive:false,attributionControl:false,fadeDuration:0,
-            canvasContextAttributes:{preserveDrawingBuffer:true}});
+          const resize=()=>mount.style.setProperty('--trip-map-scale',frame.clientWidth/w);
+          const observer=new ResizeObserver(resize); observer.observe(frame); resize();
+          const map=new maps.Map(mount,{center,zoom,renderingType:'RASTER',mapTypeId:'roadmap',
+            disableDefaultUI:true,gestureHandling:'none',keyboardShortcuts:false,clickableIcons:false});
+          signal.addEventListener('abort',()=>{observer.disconnect(); maps.event.clearInstanceListeners(map); mount.remove();},{once:true});
+          // Keep the rendered Google map and its attribution in the document for browser printing.
           const ready=await new Promise(resolve=>{
             const abort=()=>finish(false);
-            const finish=ready=>{clearTimeout(timer); signal.removeEventListener('abort',abort); resolve(ready);};
-            const timer=setTimeout(()=>finish(map.isStyleLoaded() && map.areTilesLoaded()),20000);
+            const finish=ready=>{clearTimeout(timer); clearInterval(check); signal.removeEventListener('abort',abort); resolve(ready);};
+            const timer=setTimeout(abort,15000);
+            // Wait for full coverage and the built-in attribution, not just the first tile event.
+            const check=setInterval(()=>{
+              if (mount.querySelector('.gm-err-container')) {finish(false); return;}
+              if (!mount.querySelector('a[href*="google.com/maps"] img')?.naturalWidth || !mount.textContent.includes('©')) return;
+              const covered=[...mount.querySelectorAll('img')].filter(img=>img.naturalWidth>=256 && img.width>=128 && img.height>=128);
+              const box=mount.getBoundingClientRect();
+              if ([.005,.5,.995].every(x=>[.005,.5,.995].every(y=>covered.some(img=>{
+                const tile=img.getBoundingClientRect();
+                const px=box.left+x*box.width, py=box.top+y*box.height;
+                return px>=tile.left && px<=tile.right && py>=tile.top && py<=tile.bottom;
+              })))) finish(true);
+            },150);
             signal.addEventListener('abort',abort,{once:true});
-            map.once('idle',()=>finish(true));
           });
           if (ready && !signal.aborted) {
-            const image=make('img'); image.alt='Peta dasar'; image.src=map.getCanvas().toDataURL('image/png');
-            map.remove(); map=null;
-            backdrop.replaceChildren(image); await image.decode(); return true;
+            mount.classList.remove('trip-print-map-loading'); return true;
           }
+          mount.remove();
+          observer.disconnect();
         }
       } catch { /* Preserve the vector route and pins if the basemap fails. */ }
-      finally {map?.remove();}
-      if (!signal.aborted) {backdrop.replaceChildren(); frame.prepend(make('p','Peta dasar tidak tersedia · pin dan lintasan tetap ditampilkan.','trip-print-map-note'));}
+      if (!signal.aborted) {backdrop.replaceChildren(); frame.prepend(make('p','Google Maps tidak termuat · pin dan lintasan tetap ditampilkan.','trip-print-map-note'));}
       return false;
     });
   }
 
   function panels(day) {
     const pins=day.items.filter(item=>valid(item.position));
-    const parts=day.parts.filter(part=>part.path.length>1 && part.path.every(valid));
-    if (!day.areas?.length) return {local:[{title:'Peta itinerary',pins,parts}]};
-    const groups=day.areas.map(([title,lo,hi,extra=[]])=>({title,pins:pins.filter(pin=>(pin.number>=lo && pin.number<=hi) || extra.includes(pin.number)),parts:[]}));
-    const overview={title:day.overview || 'Perpindahan antarwilayah',pins:[],parts:[]};
-    const overviewIds=new Set(day.transferPins || []);
-    for (const part of parts) {
-      const group=groups.find(g=>g.pins.some(p=>p.number===part.from) && g.pins.some(p=>p.number===part.to));
-      if (group && !part.transfer) group.parts.push(part);
-      else {overview.parts.push(part); overviewIds.add(part.from);overviewIds.add(part.to);}
+    const parts=day.parts.filter(part=>part.path.length>1 && part.path.every(valid)).sort((a,b)=>a.from-b.from || a.to-b.to);
+    if (!day.areas?.length) return [{title:'Peta itinerary',pins,parts}];
+    const groups=[], byNumber=new Map(), transfers=new Map();
+    let previousArea, group;
+    for (const pin of pins) {
+      const area=day.areas.find(([,lo,hi,extra=[]])=>(pin.number>=lo && pin.number<=hi) || extra.includes(pin.number));
+      if (!group || previousArea!==area) {
+        group={title:area?.[0] || 'Peta itinerary',pins:[],parts:[],order:pin.number};
+        groups.push(group);
+      }
+      group.pins.push(pin); byNumber.set(pin.number,{pin,group}); previousArea=area;
     }
-    overview.pins=pins.filter(p=>overviewIds.has(p.number));
-    return {overview,local:groups.filter(g=>g.pins.length)};
+    for (const part of parts) {
+      const from=byNumber.get(part.from), to=byNumber.get(part.to);
+      if (from && to && from.group===to.group && !part.transfer) {from.group.parts.push(part); continue;}
+      const key=`${part.from}:${part.to}`;
+      if (!transfers.has(key)) {
+        const label=day.transferTitles?.[key] || (from && to && from.group.title!==to.group.title?`${from.group.title} → ${to.group.title}`:`Perpindahan #${part.from} → #${part.to}`);
+        transfers.set(key,{title:label,pins:[from?.pin,to?.pin].filter(Boolean),parts:[],order:part.from+.5,transfer:true});
+      }
+      transfers.get(key).parts.push(part);
+    }
+    return [...groups,...transfers.values()].sort((a,b)=>a.order-b.order);
   }
 
   // Keep the entire route on the main panel. Add a closer view of consecutive
@@ -186,13 +205,13 @@ window.installItineraryPrint = ({readDays}) => {
   }
 
   function renderMaps(day,section,lifecycles) {
-    const {overview,local}=panels(day);
-    if (overview && (overview.pins.length || overview.parts.length)) drawPanel(section,overview,width,300,lifecycles);
+    const ordered=panels(day);
     const grid=make('div',null,'trip-print-grid');
     const drawLocal=(panel,w,h)=>drawPanel(grid,panel,w,h,lifecycles);
-    for (const panel of local) {
-      const compact=local.length>1 && panel.pins.length===1 && !panel.parts.length;
-      drawLocal(panel,compact?(width-gap)/2:width,compact?213:352);
+    for (const panel of ordered) {
+      const compact=ordered.length>1 && panel.pins.length===1 && !panel.parts.length;
+      drawLocal(panel,compact?(width-gap)/2:width,compact?213:panel.transfer?330:352);
+      if (panel.transfer) continue;
       for (const detail of details(panel,width,280)) drawLocal(detail,width,280);
     }
     section.append(grid);
@@ -204,6 +223,7 @@ window.installItineraryPrint = ({readDays}) => {
     legend.append(make('span','◉ Pin perkiraan / area'));
     if (day.parts.some(part=>part.alternative)) legend.append(make('span','– – Rute alternatif'));
     if (day.parts.some(part=>part.kind==='FLIGHT')) legend.append(make('span','Skema pesawat bukan lintasan aktual.'));
+    if (day.parts.some(part=>part.kind!=='FLIGHT')) legend.append(make('span','Data lintasan: © OpenStreetMap contributors.'));
     section.append(legend);
   }
 
@@ -246,7 +266,7 @@ window.installItineraryPrint = ({readDays}) => {
         }
       }));
       if (id!==generation) return;
-      status.textContent=gaps?`Siap dicetak · ${gaps} panel tanpa peta dasar.`:'Siap. Pilih “Save as PDF” di dialog cetak.';
+      status.textContent=gaps?`Siap dicetak · Google Maps tidak termuat di ${gaps} panel. Garis rute dan pin tetap dicetak.`:'Siap. Pilih “Save as PDF” di dialog cetak.';
       save.disabled=false;
     } catch (error) {
       if (id===generation) status.textContent=`PDF belum siap: ${error.message}`;
