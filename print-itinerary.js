@@ -32,7 +32,9 @@ window.installItineraryPrint = ({readDays}) => {
   const valid=p=>p?.length===2 && p.every(Number.isFinite);
   const loadMapLibrary=()=>mapLibrary ||= new Promise(resolve=>{
     const script=make('script'); script.src='https://cdn.jsdelivr.net/npm/maplibre-gl@5.15.0/dist/maplibre-gl.js';
-    script.onload=()=>resolve(window.maplibregl); script.onerror=()=>resolve(null); document.head.append(script);
+    const timer=setTimeout(()=>resolve(null),8000);
+    const finish=library=>{clearTimeout(timer); resolve(library);};
+    script.onload=()=>finish(window.maplibregl); script.onerror=()=>finish(null); document.head.append(script);
   });
 
   function drawPanel(container,panel,w,h,lifecycles) {
@@ -136,7 +138,7 @@ window.installItineraryPrint = ({readDays}) => {
     if (overview) drawPanel(section,overview,width,114,lifecycles);
     const grid=make('div',null,'trip-print-grid');
     const cols=Math.min(3,Math.max(1,local.length)); grid.style.gridTemplateColumns=`repeat(${cols}, minmax(0,1fr))`;
-    local.forEach(panel=>drawPanel(grid,panel,Math.floor((width-gap*(cols-1))/cols),overview?188:265,lifecycles));
+    local.forEach(panel=>drawPanel(grid,panel,Math.floor((width-gap*(cols-1))/cols),overview?(cols===3?152:188):265,lifecycles));
     section.append(grid);
     const legend=make('div',null,'trip-print-legend'); legend.append(make('strong','Legenda:'));
     for (const kind of new Set(day.parts.map(part=>part.kind))) {

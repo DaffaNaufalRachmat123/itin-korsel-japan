@@ -12,5 +12,6 @@
   .printing-itinerary .trip-print-day{break-before:page;margin:0}
   .printing-itinerary .trip-print-day:first-child{break-before:auto}
   .printing-itinerary .trip-print-day h2{break-after:avoid}
+  .printing-itinerary .trip-print-timeline li{padding-block:2px}
 }
 .trip-print-columns{display:grid;grid-template-columns:1fr 1fr;gap:14px}
