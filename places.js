@@ -21,7 +21,7 @@ window.placeRows = {
 window.routeAnchors = {
   24:['Al Madina Masjid Busan',35.079905,128.970235],
   103:['Hotel Chuo Bridge',34.6486,135.5050],117:['Hotel Chuo Bridge',34.6486,135.5050],
-  107:['Area makan siang · Osaka Castle Park',34.685235,135.529204,true],
+  107:['Lunch area · Osaka Castle Park',34.685235,135.529204,true],
   135:['Hotel Chuo Bridge',34.6486,135.5050],
   152:['Ace Inn Asakusa',35.72183,139.79502],155:['Ace Inn Asakusa',35.72183,139.79502],
   169:['Ace Inn Asakusa',35.72183,139.79502],173:['Ace Inn Asakusa',35.72183,139.79502],
@@ -40,14 +40,14 @@ window.routePinReferences = {
   156:157,158:159,161:162,165:166,174:175,176:177,180:181,189:190,191:193,194:195
 };
 window.areaPinReferences = {
-  88:[87,'Area keberangkatan ICN · gate belum ditentukan'],
-  112:[111,'Area Shinsekai / Hotel Chuo Bridge · restoran belum dipilih'],
-  123:[122,'Area Nara Park · restoran belum dipilih'],129:[128,'Area Kawaramachi · restoran belum dipilih'],
-  144:[143,'Area Kyoto Mosque · restoran belum dipilih'],150:[149,'Area Ace Inn Asakusa · restoran belum dipilih'],
-  151:[149,'Area Ace Inn Asakusa · titik acuan, tujuan malam belum ditentukan'],
-  160:[159,'Area Nakameguro · restoran belum dipilih'],178:[177,'Area Harajuku · restoran belum dipilih'],
-  192:[193,'Area Ginza · restoran belum dipilih'],196:[195,'Area Akihabara · restoran belum dipilih'],
-  197:[195,'Akihabara · titik acuan, lokasi ambil bagasi belum ditentukan']
+  88:[87,'ICN departures area · gate not yet assigned'],
+  112:[111,'Area Shinsekai / Hotel Chuo Bridge · restaurant not yet selected'],
+  123:[122,'Area Nara Park · restaurant not yet selected'],129:[128,'Area Kawaramachi · restaurant not yet selected'],
+  144:[143,'Area Kyoto Mosque · restaurant not yet selected'],150:[149,'Area Ace Inn Asakusa · restaurant not yet selected'],
+  151:[149,'Area Ace Inn Asakusa · reference point; evening destination undecided'],
+  160:[159,'Area Nakameguro · restaurant not yet selected'],178:[177,'Area Harajuku · restaurant not yet selected'],
+  192:[193,'Area Ginza · restaurant not yet selected'],196:[195,'Area Akihabara · restaurant not yet selected'],
+  197:[195,'Akihabara · reference point; luggage pickup location undecided']
 };
 window.pinPlaceSources = {
   24:'https://pray.zone/saha-gu/mosques/al-madina-masjid-busan',
@@ -57,29 +57,29 @@ window.pinPlaceSources = {
 // Ordered station chains checked against the operators' network maps. These describe
 // a line/transfer, not a confirmed departure at the time in the spreadsheet.
 window.japanConnections = {
-  91:['JR Kansai Airport Rapid: Kansai-airport → Hineno → Tennoji → Shin-Imamiya; satu layanan langsung, tanpa pindah kereta','jr'],
-  89:['Pesawat: Incheon (ICN) → Kansai (KIX). Cek jadwal pada tiket.'],
-  92:['Jalan kaki: Shin-Imamiya → Hotel Chuo Bridge'],
-  94:['Jalan kaki → Dobutsuen-mae (M22) → Midosuji Line → Namba (M20) → jalan kaki ke Dotonbori','osaka'],
-  99:['Namba (M20) → Midosuji Line → Dobutsuen-mae (M22) → jalan kaki ke hotel','osaka'],
+  91:['JR Kansai Airport Rapid: Kansai-airport → Hineno → Tennoji → Shin-Imamiya; one direct service with no train changes','jr'],
+  89:['Flight: Incheon (ICN) → Kansai (KIX). Check the schedule on your ticket.'],
+  92:['Walk: Shin-Imamiya → Hotel Chuo Bridge'],
+  94:['Walk → Dobutsuen-mae (M22) → Midosuji Line → Namba (M20) → walk to Dotonbori','osaka'],
+  99:['Namba (M20) → Midosuji Line → Dobutsuen-mae (M22) → walk to hotel','osaka'],
   104:['Dobutsuen-mae (M22) → Midosuji Line → Hommachi (M18/C16) → Chuo Line → Tanimachi 4-chome (C18)','osaka'],
-  110:['Sakuranomiya (O10) → JR Osaka Loop Line → Shin-Imamiya (O19) → jalan kaki ke hotel','jr'],
-  118:['Dobutsuen-mae (M22) → Midosuji Line → Namba (M20) → jalan kaki ke Osaka-Namba (A01) → Kintetsu Namba/Nara Line → Kintetsu-Nara (A28)','osaka','kintetsu'],
-  121:['Jalan kaki: Todai-ji → Kasuga Taisha'],
-  124:['Kintetsu-Nara → Yamato-Saidaiji → Kintetsu Kyoto Line → Kyoto → JR Sagano Line → Saga-Arashiyama. Cek apakah perlu pindah kereta di Yamato-Saidaiji.','kintetsu','jr'],
-  126:['Randen Arashiyama → Sai → jalan kaki ke Hankyu Saiin (HK83) → Kyoto Main Line → Kyoto-Kawaramachi (HK86)','randen','hankyu'],
-  131:['Kyoto-Kawaramachi (HK86) → Hankyu Kyoto Main Line → Osaka-Umeda (HK01) → jalan kaki ke Umeda (M16) → Midosuji Line → Dobutsuen-mae (M22)','hankyu','osaka'],
-  132:['Jalan kaki: Dobutsuen-mae → Hotel Chuo Bridge'],
+  110:['Sakuranomiya (O10) → JR Osaka Loop Line → Shin-Imamiya (O19) → walk to hotel','jr'],
+  118:['Dobutsuen-mae (M22) → Midosuji Line → Namba (M20) → walk to Osaka-Namba (A01) → Kintetsu Namba/Nara Line → Kintetsu-Nara (A28)','osaka','kintetsu'],
+  121:['Walk: Todai-ji → Kasuga Taisha'],
+  124:['Kintetsu-Nara → Yamato-Saidaiji → Kintetsu Kyoto Line → Kyoto → JR Sagano Line → Saga-Arashiyama. Check whether a train change is required at Yamato-Saidaiji.','kintetsu','jr'],
+  126:['Randen Arashiyama → Sai → walk to Hankyu Saiin (HK83) → Kyoto Main Line → Kyoto-Kawaramachi (HK86)','randen','hankyu'],
+  131:['Kyoto-Kawaramachi (HK86) → Hankyu Kyoto Main Line → Osaka-Umeda (HK01) → walk to Umeda (M16) → Midosuji Line → Dobutsuen-mae (M22)','hankyu','osaka'],
+  132:['Walk: Dobutsuen-mae → Hotel Chuo Bridge'],
   147:['Kyoto → Tokyo · Tokaido Shinkansen Nozomi','shinkansen'],
-  148:['Tokyo (JY01) → JR Yamanote Line → Ueno (JY05/H18) → Tokyo Metro Hibiya Line → Iriya (H19), lalu jalan kaki dari pintu 4 ke Ace Inn Asakusa.','east','metro','ace'],
+  148:['Tokyo (JY01) → JR Yamanote Line → Ueno (JY05/H18) → Tokyo Metro Hibiya Line → Iriya (H19), then walk from Exit 4 to Ace Inn Asakusa.','east','metro','ace'],
   158:['Kudanshita (Z06) → Hanzomon Line → Shibuya (Z01/TY01) → Tokyu Toyoko Line → Naka-meguro (TY03)','metro','tokyu'],
   161:['Naka-meguro (H01) → Hibiya Line → Ueno (H18/G16) → Ginza Line → Asakusa (G19)','metro'],
-  165:['Jalan kaki via Sumida River Walk → Tokyo Skytree','sumida'],
-  169:['Jalan kaki: area Tokyo Skytree → Ace Inn Asakusa','ace'],
-  176:['Shinjuku (JY17) → JR Yamanote Line arah Shibuya → Harajuku (JY19)','east'],
+  165:['Walk via Sumida River Walk → Tokyo Skytree','sumida'],
+  169:['Walk: area Tokyo Skytree → Ace Inn Asakusa','ace'],
+  176:['Shinjuku (JY17) → JR Yamanote Line toward Shibuya → Harajuku (JY19)','east'],
   180:['Omote-sando (G02) → Tokyo Metro Ginza Line → Shibuya (G01)','metro'],
-  182:['Shibuya (JY20) → JR Yamanote Line arah Shinjuku → Shinjuku (JY17)','east'],
-  191:['Toyosu (Y22) → Tokyo Metro Yurakucho Line → Ginza-itchome (Y19); bukan stasiun Ginza','metro'],
+  182:['Shibuya (JY20) → JR Yamanote Line toward Shinjuku → Shinjuku (JY17)','east'],
+  191:['Toyosu (Y22) → Tokyo Metro Yurakucho Line → Ginza-itchome (Y19); not Ginza Station','metro'],
   194:['Ginza (H09) → Tokyo Metro Hibiya Line → Akihabara (H16)','metro']
 };
 
@@ -93,15 +93,15 @@ window.operatorSources = {
   metro:['Tokyo Metro','https://www.tokyometro.jp/en/subwaymap/index.html'],
   tokyu:['Tokyu','https://www.tokyu.co.jp/global/railway/'],
   east:['JR East','https://www.jreast.co.jp/e/routemaps/pdf/routemap_majorrailsub.pdf'],
-  ace:['Ace Inn Asakusa · akses','https://ace-inn.jp/asakusa/access'],
+  ace:['Ace Inn Asakusa · access','https://ace-inn.jp/asakusa/access'],
   sumida:['Sumida River Walk','https://www.openstreetmap.org/way/852229511']
 };
 
 window.pendingRows = {
-  108:'Titik makan siang belum dipilih; pilihan Metro/JR di sheet bukan rute final.',
-  136:'Sheet belum menetapkan urutan jalur JR/Metro. Cek koneksinya sebelum berangkat.',
-  141:'Titik naik taksi di Philosopher’s Path belum ditentukan.',145:'Restoran/titik jemput dekat masjid belum dipilih.',
-  152:'Hotel sudah diketahui, tetapi titik awal dan jalur pulang belum ditentukan.',156:'Sheet menyebut Iriya, Ueno dan Kudanshita. Jalur lanjutan dan stasiun transfer belum pasti.',
-  174:'Sheet menyebut Hibiya dan Marunouchi. Stasiun transfer belum ditentukan.',183:'Cabang Shinjuku-tei belum dikonfirmasi.',185:'Sheet menyebut area Iriya dan jalan kaki ke hotel. Jalur kereta dari Shinjuku belum dipilih.',
-  189:'Sheet menyebut Hibiya dan Yurakucho. Stasiun transfer menuju Toyosu belum ditentukan.',197:'Perlu pilih Narita atau Haneda dan tetapkan titik ambil bagasi.',198:'Bandara, terminal dan penerbangan belum dikonfirmasi.'
+  108:'The lunch location is undecided; the Metro/JR option in Google Sheets is not a confirmed route.',
+  136:'Google Sheets does not specify the sequence of JR/Metro lines. Check the connections before departure.',
+  141:'The taxi pickup point at Philosopher’s Path is undecided.',145:'The restaurant and pickup point near the mosque are undecided.',
+  152:'The hotel is known, but the starting point and return route are undecided.',156:'Google Sheets lists Iriya, Ueno, and Kudanshita. The onward route and transfer station are not confirmed.',
+  174:'Google Sheets lists the Hibiya and Marunouchi lines. The transfer station is undecided.',183:'The Shinjuku-tei branch is not confirmed.',185:'Google Sheets lists the Iriya area and a walk to the hotel. The train route from Shinjuku is undecided.',
+  189:'Google Sheets lists the Hibiya and Yurakucho lines. The transfer station for Toyosu is undecided.',197:'Choose Narita or Haneda and confirm the luggage pickup point.',198:'The airport, terminal, and flight are not confirmed.'
 };

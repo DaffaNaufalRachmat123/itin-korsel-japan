@@ -86,10 +86,10 @@ taxi_confirmed = {87,139,142,146}
 taxi_alternatives = {109,137,157,175,185,190}
 foot_only = {82,105,106,113,119,120,140,163,164,167,168,179,184}
 transit_alternatives = {
-    156:'Alternatif: Hibiya Line Iriya → Kayabacho, jalan ke Suitengumae, lalu Hanzomon Line → Kudanshita.',
-    174:'Alternatif: Hibiya Line Iriya → Ginza, pindah ke Marunouchi Line → Shinjuku-gyoemmae.',
-    185:'Alternatif: Marunouchi Line Shinjuku → Ginza, pindah ke Hibiya Line → Iriya.',
-    189:'Alternatif: Hibiya Line Iriya → Hibiya, pindah dengan berjalan ke Yurakucho → Toyosu.'
+    156:'Alternative: Take the Hibiya Line from Iriya to Kayabacho, walk to Suitengumae, then take the Hanzomon Line to Kudanshita.',
+    174:'Alternative: Take the Hibiya Line from Iriya to Ginza, then transfer to the Marunouchi Line for Shinjuku-gyoemmae.',
+    185:'Alternative: Take the Marunouchi Line from Shinjuku to Ginza, then transfer to the Hibiya Line for Iriya.',
+    189:'Alternative: Take the Hibiya Line from Iriya to Hibiya, then walk to Yurakucho and continue to Toyosu.'
 }
 
 def compile_pair(job):
@@ -107,20 +107,20 @@ def compile_pair(job):
                 origin,finish = part['path'][0],part['path'][-1]
                 distance = gap(waypoints[-1],origin)
                 if distance>4500:
-                    output.append(street('TAXI',[waypoints[-1],origin],'Alternatif taksi untuk celah lintasan; bukan bagian perjalanan kereta yang dikonfirmasi.'))
+                    output.append(street('TAXI',[waypoints[-1],origin],'Taxi option for a gap in the route, not part of the confirmed rail journey.'))
                 elif distance>65:
                     output.append(street('WALKING',[waypoints[-1],origin]))
                 output.append({**{k:v for k,v in part.items() if k!='id'},**({'alternative':transit_alternatives[part['id']]} if part['id'] in transit_alternatives else {})})
                 waypoints.append(finish)
             distance=gap(waypoints[-1],end)
             if distance>4500:
-                output.append(street('TAXI',[waypoints[-1],end],'Alternatif taksi untuk celah lintasan; bukan bagian perjalanan kereta yang dikonfirmasi.'))
+                output.append(street('TAXI',[waypoints[-1],end],'Taxi option for a gap in the route, not part of the confirmed rail journey.'))
             elif distance>65:
                 output.append(street('WALKING',[waypoints[-1],end]))
         elif bid in taxi_confirmed:
             output.append(street('TAXI',[start,end]))
         elif bid in taxi_alternatives or (bid==84 and aid==82) or (gap(start,end)>5000 and bid not in foot_only):
-            output.append(street('TAXI',[start,end],'Alternatif taksi via jalan yang dipetakan; bukan moda/jalur yang dikonfirmasi di Sheet.'))
+            output.append(street('TAXI',[start,end],'Taxi option via mapped roads, not a mode or route confirmed in Google Sheets.'))
         else:
             output.append(street('WALKING',[start,end]))
         return [bid,{'from':aid,'parts':[p for p in output if p]}]
@@ -148,7 +148,7 @@ all_jobs = [job for day in days for job in jobs(day)]
 with ThreadPoolExecutor(max_workers=2) as pool:
     results = dict(pool.map(compile_pair,all_jobs))
     airport_start = next(a['position'] for d in days for a in d['entries'] if a['id']==195)
-    airport_reason = 'Opsi taksi dari Akihabara; belum termasuk tempat ambil bagasi yang belum ditentukan.'
+    airport_reason = 'Taxi option from Akihabara. It does not include luggage pickup, which is still undecided.'
     airports = dict(zip(AIRPORTS, pool.map(lambda end: street('TAXI',[airport_start,end],airport_reason),AIRPORTS.values())))
 for key,value in results.items():
     print(key, len(value['parts']), 'missing' if value.get('unavailable') else '',flush=True)

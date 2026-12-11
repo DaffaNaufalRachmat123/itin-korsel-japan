@@ -2,15 +2,15 @@
 
 const $ = id => document.getElementById(id);
 const normalize = value => String(value ?? '').trim().normalize('NFKC').replace(/\s+/g, ' ').toLowerCase();
-const locales = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const months = ['january','february','march','april','may','june','july','august','september','october','november','december'];
 const colors = {WALKING:'#087d31',TRAIN:'#003bd6',SUBWAY:'#b00049',SHINKANSEN:'#7900ad',BUS:'#a54500',TAXI:'#805218',KTX:'#7900ad',AREX:'#007b8c',FLIGHT:'#466580'};
 const subwayRelations = new Set([2411153,8028808,444881,443279,443272,443281,443269,8015932]);
 const storageKey = 'korsel-japan-sheets-v2';
-const modeNames={WALKING:'Jalan kaki',TRAIN:'Kereta',TRAM:'Trem',SUBWAY:'Subway',SHINKANSEN:'Shinkansen',KTX:'KTX',AREX:'AREX',BUS:'Bus',TAXI:'Taksi',FLIGHT:'Pesawat'};
+const modeNames={WALKING:'Walking',TRAIN:'Train',TRAM:'Tram',SUBWAY:'Subway',SHINKANSEN:'Shinkansen',KTX:'KTX',AREX:'AREX',BUS:'Bus',TAXI:'Taxi',FLIGHT:'Flight'};
 const modesFor = parts => parts.map(part=>modeNames[part.kind] || part.kind).filter((mode,i,modes)=>i===0 || mode!==modes[i-1]).join(' → ');
-const formatNumber = new Intl.NumberFormat('id-ID');
-const dateLabel = new Intl.DateTimeFormat('id-ID',{day:'numeric',month:'short',timeZone:'UTC'});
-const dayLabel = new Intl.DateTimeFormat('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+const formatNumber = new Intl.NumberFormat('en-GB');
+const dateLabel = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});
+const dayLabel = new Intl.DateTimeFormat('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
 
 function parseCsv(text) {
   const lines = []; let row = [], field = '', quoted = false;
@@ -24,7 +24,7 @@ function parseCsv(text) {
       if (c!==',') { lines.push(row); row=[]; if (c==='\r' && text[i+1]==='\n') i++; }
     } else field+=c;
   }
-  if (quoted) throw new Error('CSV tidak lengkap.');
+  if (quoted) throw new Error('Incomplete CSV.');
   if (row.length || field) lines.push([...row,field]);
   return lines;
 }
@@ -32,8 +32,9 @@ function parseCsv(text) {
 function tripDate(value) {
   const source = value.trim();
   const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(source);
-  const named = /^(\d{1,2})[ -]([A-Za-z]{3})(?:[ -](\d{4}))?$/.exec(source);
-  const month = iso ? +iso[2] : named ? locales.findIndex(m=>normalize(m)===normalize(named[2]))+1 : 0;
+  const named = /^(\d{1,2})[ -]([A-Za-z]{3,9})(?:[ -](\d{4}))?$/.exec(source);
+  const name = named?.[2].toLowerCase();
+  const month = iso ? +iso[2] : months.findIndex(m=>name===m || name===m.slice(0,3))+1;
   const day = iso ? +iso[3] : named ? +named[1] : 0;
   let year = iso ? +iso[1] : named ? +(named[3] || 2027) : 0;
   // The original workbook has a known April 2026 typo. Do not alter other years.
@@ -45,22 +46,22 @@ function tripDate(value) {
 
 function readItinerary(csv) {
   const [header,...lines] = parseCsv(csv.replace(/^\ufeff/,''));
-  if (['date','start','end','activity','vendor','price idr','price krw/jpy','remarks'].some((key,i)=>normalize(header?.[i])!==key)) throw new Error('Kolom Google Sheets tidak sesuai template itinerary.');
+  if (['date','start','end','activity','vendor','price idr','price krw/jpy','remarks'].some((key,i)=>normalize(header?.[i])!==key)) throw new Error('The Google Sheets columns do not match the itinerary template.');
   const groups = new Map();
   for (const [index,line] of lines.entries()) {
     const [label='',start='',end='',activity='',vendor='',idr='',local='',remarks=''] = line;
     if (!activity.trim()) continue;
     const iso = tripDate(label);
-    if (!iso) throw new Error(`Tanggal di baris ${index+2} tidak dikenali.`);
+    if (!iso) throw new Error(`Unrecognized date on row ${index+2}.`);
     if (iso<'2027-03-24' || iso>'2027-04-05') continue;
     const time=sheetTime(start);
-    if (!time) throw new Error(`Jam mulai di baris ${index+2} tidak valid.`);
+    if (!time) throw new Error(`Invalid start time on row ${index+2}.`);
     const record = {id:index+2, iso, start:time,end:sheetTime(end) || end,activity,vendor,idr,local,remarks};
     // Preserve sheet order within a day, including transfers and same-place activities.
     if (!groups.has(iso)) groups.set(iso,[]);
     groups.get(iso).push(record);
   }
-  if (!groups.size) throw new Error('Tidak ada aktivitas perjalanan yang bisa ditampilkan.');
+  if (!groups.size) throw new Error('No itinerary activities to display.');
   return new Map([...groups].sort(([a],[b])=>a.localeCompare(b)));
 }
 
@@ -83,18 +84,18 @@ function referenceId(row) { return identities.get(rowKey(row)); }
 function transport(row,id) {
   const hint=normalize(`${row.activity} ${row.vendor}`), vendor=normalize(row.vendor);
   const pending=window.pendingRows[id];
-  if (/^flight\b|check-in penerbangan dan keberangkatan/.test(hint)) return ['FLIGHT','Pesawat'];
+  if (/^flight\b|check-in penerbangan dan keberangkatan/.test(hint)) return ['FLIGHT','Flight'];
   if (/shinkansen/.test(normalize(row.vendor))) return ['SHINKANSEN','Shinkansen'];
   if (/\bktx\b/.test(normalize(row.vendor))) return ['KTX','KTX'];
   if (/\barex\b/.test(normalize(row.vendor))) return ['AREX','AREX'];
-  if (/taksi|taxi|kakao t/.test(normalize(row.vendor))) return /\bbus\b/.test(hint)?['OPTION','Taksi / bus · belum dipilih']:['TAXI','Taksi'];
-  if (/\bwalking\b|jalan kaki|^walk:|berjalan menuju/.test(hint)) return ['WALKING','Jalan kaki'];
-  if (/\bbus\b/.test(hint)) return /subway|metro|\bjr\b/.test(hint)?['OPTION','Bus + subway/kereta']:['BUS','Bus'];
-  if (/metro|subway/.test(hint) && /\bjr\b|kintetsu|hankyu|tokyu/.test(hint)) return ['TRAIN',vendor.includes('/')?'Subway / kereta · belum dipilih':'Subway + kereta'];
+  if (/taksi|taxi|kakao t/.test(normalize(row.vendor))) return /\bbus\b/.test(hint)?['OPTION','Taxi / bus · not yet selected']:['TAXI','Taxi'];
+  if (/\bwalking\b|jalan kaki|^walk:|berjalan menuju/.test(hint)) return ['WALKING','Walking'];
+  if (/\bbus\b/.test(hint)) return /subway|metro|\bjr\b/.test(hint)?['OPTION','Bus + subway/train']:['BUS','Bus'];
+  if (/metro|subway/.test(hint) && /\bjr\b|kintetsu|hankyu|tokyu/.test(hint)) return ['TRAIN',vendor.includes('/')?'Subway / train · not yet selected':'Subway + train'];
   if (/metro|subway/.test(hint)) return ['SUBWAY','Subway'];
-  if (/randen/.test(hint)) return ['TRAIN','Trem + kereta'];
-  if (/\bjr\b|railway/.test(hint)) return ['TRAIN',pending?'Kereta · jalur belum final':'Kereta'];
-  if (pending || /→|perjalanan |^transport|^return to|^kembali ke/.test(hint)) return ['PENDING','Perpindahan · moda belum dikonfirmasi'];
+  if (/randen/.test(hint)) return ['TRAIN','Tram + train'];
+  if (/\bjr\b|railway/.test(hint)) return ['TRAIN',pending?'Train · line not yet confirmed':'Train'];
+  if (pending || /→|perjalanan |^transport|^return to|^kembali ke/.test(hint)) return ['PENDING','Transfer · transport mode not yet confirmed'];
   return [null,''];
 }
 
@@ -128,14 +129,14 @@ function enrich(iso,rows,{original=false}={}) {
       }
     }
     if (k>=1 && !entry.kind) {
-      const names={WALKING:'Jalan kaki',TRAIN:'Kereta',BUS:'Bus'};
+      const names={WALKING:'Walking',TRAIN:'Train',BUS:'Bus'};
       const modes=[...new Set((korea.legs.find(([position])=>position===k)?.[1] || []).map(part=>names[part.kind]).filter(Boolean))];
       if (modes.length) { entry.kind='TRANSIT'; entry.label=modes.join(' + '); }
     }
     return entry;
   });
   if (original || !window.pinConnections) return {iso,entries,geometry,sameOrder,sameNotes};
-  if (iso==='2027-03-24') entries.push({id:3.1,activity:'Tiba di Incheon (ICN) · 25 Maret',name:'Incheon International Airport',position:[37.4492,126.4504],start:'06:50',kind:'FLIGHT',label:'Pesawat · sambungan dari CGK'});
+  if (iso==='2027-03-24') entries.push({id:3.1,activity:'Arrive at Incheon (ICN) · 25 March',name:'Incheon International Airport',position:[37.4492,126.4504],start:'06:50',kind:'FLIGHT',label:'Flight · continuation from CGK'});
   const connected=[];
   let previous=null, count=0, total=0;
   for (const entry of entries) {
@@ -155,7 +156,7 @@ function enrich(iso,rows,{original=false}={}) {
     for (const [key,name] of [['haneda','Haneda (HND)'],['narita','Narita (NRT)']]) {
       const route=window.airportOptions?.[key];
       if (!route || !from) continue;
-      const entry={activity:`Opsi bandara: ${name}`,name,position:route.path.at(-1),start:'—',kind:'TAXI',label:'Alternatif taksi dari Akihabara',pending:'Bandara, terminal dan titik ambil bagasi belum dipilih. Ini opsi, bukan perjalanan final.'};
+      const entry={activity:`Airport option: ${name}`,name,position:route.path.at(-1),start:'—',kind:'TAXI',label:'Taxi alternative from Akihabara',pending:'The airport, terminal, and luggage pickup point are undecided. This is an option, not a confirmed route.'};
       entries.push(entry);
       connected.push({...route,entry,from});
     }
@@ -169,12 +170,12 @@ function enrich(iso,rows,{original=false}={}) {
     if (destination?.position) {
       const parts=connected.filter(part=>part.entry===destination);
       entry.mapPin={position:parts.at(-1)?.path.at(-1) || destination.position,
-        note:`Titik tiba di area ${destination.name}.`,route:parts};
+        note:`Approximate arrival point near ${destination.name}.`,route:parts};
     } else if (area) {
       entry.mapPin={position:byId.get(area[0]).position,note:area[1],area:true};
     } else if (entry.id===198) {
       entry.mapPin={position:byId.get(195).position,area:true,
-        note:'Titik acuan di Akihabara, bukan lokasi check-in. Lihat dua pin opsi bandara: Haneda dan Narita.'};
+        note:'Reference point in Akihabara, not a check-in location. See the Haneda and Narita airport option pins.'};
     }
   }
   return {iso,entries,geometry:connected,sameOrder,sameNotes,count,total};
@@ -204,14 +205,14 @@ function totals(entries) {
       } else if (/\d|sesuai|belum/.test(normalize(value))) partial=true;
     }
   }
-  return (Object.entries(sums).map(([c,{low,high,estimate}])=>`${estimate?'≈':''}${symbols[c]}${formatNumber.format(low)}${high!==low?`–${formatNumber.format(high)}`:''}`).join(' · ') || '—')+(partial?' · belum termasuk biaya tanpa nominal':'');
+  return (Object.entries(sums).map(([c,{low,high,estimate}])=>`${estimate?'≈':''}${symbols[c]}${formatNumber.format(low)}${high!==low?`–${formatNumber.format(high)}`:''}`).join(' · ') || '—')+(partial?' · excludes costs with no amount listed':'');
 }
 
 let data=baseline, date='2027-03-25', map, popup, pinOverlay, lines=[], activeDay;
 try {
   const saved=JSON.parse(localStorage.getItem(storageKey));
   if (saved?.csv && Date.now()-saved.time<7*86400000 && saved.time<=Date.now()) {
-    data=readItinerary(saved.csv); $('status').textContent='Menampilkan hasil sinkronisasi tersimpan.';
+    data=readItinerary(saved.csv); $('status').textContent='Showing the last saved itinerary.';
   }
 } catch { /* Local storage is optional. */ }
 if (!data.has(date)) date=data.keys().next().value;
@@ -223,26 +224,26 @@ function showDetail(entry,index) {
   const paragraph=text=>{if (text) {const p=document.createElement('p'); p.textContent=text; detail.append(p);}};
   paragraph([entry.start,entry.end,entry.vendor,entry.idr,entry.local].filter(Boolean).join(' · '));
   paragraph(entry.connection?.[0] || entry.label);
-  paragraph(entry.mapPin?.note || (entry.id===107?'Titik acuan di Osaka Castle Park; restoran belum dipilih.':''));
-  paragraph(entry.pending || (entry.kind && entry.kind!=='WALKING'?'Jam di sheet adalah rencana, bukan jadwal terverifikasi.':''));
+  paragraph(entry.mapPin?.note || (entry.id===107?'Reference point in Osaka Castle Park; restaurant not yet selected.':''));
+  paragraph(entry.pending || (entry.kind && entry.kind!=='WALKING'?'Times in Google Sheets are planned, not verified schedules.':''));
   const incoming=entry.mapPin?.route || activeDay.geometry.filter(part=>part.entry===entry);
-  if (incoming.some(part=>part.schematic)) paragraph('Garis penerbangan hanya menghubungkan bandara, bukan lintasan pesawat yang sebenarnya.');
+  if (incoming.some(part=>part.schematic)) paragraph('Flight lines connect airports and do not show actual flight paths.');
   for (const note of new Set(incoming.map(part=>part.alternative).filter(Boolean))) paragraph(note);
   if (incoming.length) {
-    paragraph(`Rute dari ${incoming[0].from.name}: ${modesFor(incoming)}`);
+    paragraph(`Route from ${incoming[0].from.name}: ${modesFor(incoming)}`);
   }
   paragraph(entry.remarks);
-  if (window.pinPlaceSources[entry.id]) detail.append(link(window.pinPlaceSources[entry.id],'Sumber titik peta ↗'));
+  if (window.pinPlaceSources[entry.id]) detail.append(link(window.pinPlaceSources[entry.id],'Map pin source ↗'));
   if (entry.connection?.length>1) {
-    const sources=document.createElement('div'); sources.append('Sumber rute: ');
+    const sources=document.createElement('div'); sources.append('Route sources: ');
     entry.connection.slice(1).forEach((key,i)=>{const [name,url]=window.operatorSources[key]; if(i) sources.append(' · '); sources.append(link(url,name));});
     detail.append(sources);
   }
   if (entry.position) {
     const [lat,lng]=entry.position;
     const actions=document.createElement('div');
-    actions.append(link(`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`,'Buka titik di Google Maps ↗'));
-    if (lat>=33 && lat<39 && lng<132) actions.append(' · ',link(`https://map.naver.com/p/search/${encodeURIComponent(entry.name)}`,'Cari di NAVER Map ↗'));
+    actions.append(link(`https://www.google.com/maps/search/?api=1&query=${lat},${lng}`,'Open location in Google Maps ↗'));
+    if (lat>=33 && lat<39 && lng<132) actions.append(' · ',link(`https://map.naver.com/p/search/${encodeURIComponent(entry.name)}`,'Search on NAVER Map ↗'));
     detail.append(actions);
   }
 }
@@ -256,9 +257,9 @@ function render() {
     button.setAttribute('aria-pressed',String(iso===date)); button.onclick=()=>{date=iso;render(); $('dates').querySelector('[aria-pressed=true]').focus();}; return button;
   }));
   $('day-date').textContent=dayLabel.format(new Date(date));
-  $('day-title').textContent=dayTitles[date] || 'Itinerary harian';
-  $('budget').textContent=`Budget tercatat: ${totals(activeDay.entries)}`;
-  $('coverage').textContent=`${activeDay.count}/${activeDay.total} rute utama terpetakan · bukan verifikasi jadwal`;
+  $('day-title').textContent=dayTitles[date] || 'Daily itinerary';
+  $('budget').textContent=`Recorded budget: ${totals(activeDay.entries)}`;
+  $('coverage').textContent=`${activeDay.count}/${activeDay.total} main routes mapped · schedules not verified`;
   $('stops').replaceChildren(...activeDay.entries.map((entry,i)=>{
     const li=document.createElement('li'), button=document.createElement('button'); button.type='button'; button.className='stop'; button.setAttribute('aria-pressed','false');
     const num=document.createElement('span'), time=document.createElement('time'), name=document.createElement('span');
@@ -266,7 +267,7 @@ function render() {
     const incoming=activeDay.geometry.filter(part=>part.entry===entry);
     if (entry.label || entry.position || entry.pending || entry.mapPin) {
       const sub=document.createElement('small');
-      sub.textContent=[entry.position && `${entry.name}${entry.approx?' (area)':''}`,entry.mapPin?.note,incoming.length?(incoming.some(part=>part.alternative)?'Opsi: ':'')+modesFor(incoming):entry.label,entry.pending && 'Perlu konfirmasi'].filter(Boolean).join(' · ');
+      sub.textContent=[entry.position && `${entry.name}${entry.approx?' (area)':''}`,entry.mapPin?.note,incoming.length?(incoming.some(part=>part.alternative)?'Option: ':'')+modesFor(incoming):entry.label,entry.pending && 'Needs confirmation'].filter(Boolean).join(' · ');
       name.append(sub);
     }
     button.append(num,time,name); li.append(button);
@@ -304,7 +305,7 @@ function drawPins(pins) {
       if (entry.photo) {
         const [url,credit,author,area]=entry.photo;
         const img=document.createElement('img'); img.src=url; img.alt=`${area?'Area ':''}${entry.name}`;
-        img.onerror=()=>img.remove(); content.append(img,link(credit,`Foto${area?' area':''}: ${author} ↗`));
+        img.onerror=()=>img.remove(); content.append(img,link(credit,`${area?'Area photo':'Photo'}: ${author} ↗`));
       }
       popup.setContent(content); popup.setPosition(position); popup.open({map});
     };
@@ -351,8 +352,8 @@ function drawMap() {
       icons:[...(dashed?[{icon:{path:'M 0,-1 0,1',scale:2.7,strokeWeight:3,strokeColor:color,strokeOpacity:1},offset:'0',repeat:'13px'}]:[]),...(arrows?[{icon:{path:google.maps.SymbolPath.FORWARD_CLOSED_ARROW,scale:2.3,fillColor:'white',fillOpacity:1,strokeColor:color,strokeOpacity:1},offset:'20%',repeat:'86px'}]:[])]});
     polyline.addListener('click',event=>{
       showDetail(entry,activeDay.entries.indexOf(entry));
-      const content=document.createElement('div'); content.className='popup'; content.textContent=schematic?'Penerbangan · skema antarbandara, bukan lintasan aktual':alternative || entry.connection?.[0] || entry.activity;
-      if (source) content.append(link(source,'Lihat sumber geometri ↗'));
+      const content=document.createElement('div'); content.className='popup'; content.textContent=schematic?'Flight · schematic link between airports, not the actual flight path':alternative || entry.connection?.[0] || entry.activity;
+      if (source) content.append(link(source,'View route geometry source ↗'));
       popup.setContent(content); popup.setPosition(event.latLng); popup.open({map});
     });
     lines.push(polyline);
@@ -371,25 +372,25 @@ function drawMap() {
   };
   $('fit-map').hidden=false; $('fit-map').onclick=fit; fit();
   const missing=activeDay.entries.filter(entry=>entry.pending).length;
-  $('map-note').textContent=!activeDay.sameNotes?'Data sheet berubah. Lintasan lama untuk hari ini tidak dipakai.':`${pins.length} pin · ${activeDay.count}/${activeDay.total} rute utama${missing?` · ${missing} aktivitas/opsi belum final`:''}`;
+  $('map-note').textContent=!activeDay.sameNotes?'Google Sheets data changed. Older paths are not shown for this date.':`${pins.length} pin · ${activeDay.count}/${activeDay.total} main routes${missing?` · ${missing} activities/options not yet confirmed`:''}`;
 }
 
 async function sync() {
-  $('sync').disabled=true; $('status').textContent='Mengambil itinerary dari Google Sheets…';
+  $('sync').disabled=true; $('status').textContent='Fetching itinerary from Google Sheets…';
   try {
     const response=await fetch('/api/itinerary',{cache:'no-store',signal:AbortSignal.timeout(15000)});
     if (!response.ok) throw new Error((await response.json().catch(()=>({}))).error || `HTTP ${response.status}`);
     const csv=await response.text(), candidate=readItinerary(csv);
     const missingDays=[...baseline.keys()].filter(day=>!candidate.has(day));
-    if (missingDays.length) throw new Error(`Tanggal inti hilang: ${missingDays.map(d=>dateLabel.format(new Date(d))).join(', ')}.`);
+    if (missingDays.length) throw new Error(`Missing required dates: ${missingDays.map(d=>dateLabel.format(new Date(d))).join(', ')}.`);
     data=candidate; if(!data.has(date)) date=data.keys().next().value; render();
     let saved=true; try { localStorage.setItem(storageKey,JSON.stringify({time:Date.now(),csv})); } catch {saved=false;}
-    $('status').textContent=`${candidate.size} tanggal tersinkron${saved?'':' · cache tidak tersedia'}. Jadwal belum diverifikasi.`;
-  } catch (error) { $('status').textContent=`${error.message} Data sebelumnya tetap tampil.`; }
+    $('status').textContent=`Synced ${candidate.size} dates${saved?'':' · cache unavailable'}. Schedules are not verified.`;
+  } catch (error) { $('status').textContent=`${error.message} The previous itinerary is still displayed.`; }
   finally { $('sync').disabled=false; }
 }
 
-const dayTitles={'2027-03-24':'Jakarta → Incheon','2027-03-25':'Incheon → Seoul → Busan','2027-03-26':'Busan','2027-03-27':'Busan → Seoul','2027-03-28':'Seoul · Anguk & Yeouido','2027-03-29':'Seoul · Seongsu & Jamsil','2027-03-30':'Seoul → Osaka','2027-03-31':'Osaka','2027-04-01':'Osaka → Nara → Kyoto → Osaka','2027-04-02':'Osaka → Kyoto → Tokyo','2027-04-03':'Tokyo · Sakura & Asakusa','2027-04-04':'Tokyo · Shinjuku & Shibuya','2027-04-05':'Tokyo · Toyosu & keberangkatan'};
+const dayTitles={'2027-03-24':'Jakarta → Incheon','2027-03-25':'Incheon → Seoul → Busan','2027-03-26':'Busan','2027-03-27':'Busan → Seoul','2027-03-28':'Seoul · Anguk & Yeouido','2027-03-29':'Seoul · Seongsu & Jamsil','2027-03-30':'Seoul → Osaka','2027-03-31':'Osaka','2027-04-01':'Osaka → Nara → Kyoto → Osaka','2027-04-02':'Osaka → Kyoto → Tokyo','2027-04-03':'Tokyo · Cherry Blossoms & Asakusa','2027-04-04':'Tokyo · Shinjuku & Shibuya','2027-04-05':'Tokyo · Toyosu & Departure'};
 const printAreas={
   '2027-03-24':[['Jakarta · CGK',3,3],['Incheon · ICN',3.1,3.1]],
   '2027-03-25':[['Incheon → Seoul',6,8],['Busan',9,18]],
@@ -406,14 +407,14 @@ window.installItineraryPrint({readDays:selected=>[...data].filter(([iso])=>!sele
     const links=entry.mapPin?.route || geometry.filter(part=>part.entry===entry);
     return {number:i+1,position:pinPosition(entry),approx:entry.approx || entry.mapPin?.area,
       title:entry.activity,time:[entry.start,entry.end].filter(Boolean).join('–'),
-      details:[entry.vendor,entry.mapPin?.note,links.length?modesFor(links):null,links.some(part=>part.alternative)?'Rute alternatif':null,entry.remarks,entry.pending,entry.idr,entry.local].filter(Boolean).join(' · ')};
+      details:[entry.vendor,entry.mapPin?.note,links.length?modesFor(links):null,links.some(part=>part.alternative)?'Alternative route':null,entry.remarks,entry.pending,entry.idr,entry.local].filter(Boolean).join(' · ')};
   });
   const indexOfId=id=>number(entries.find(e=>e.id===id));
   const areas=printAreas[iso]?.map(([title,from,to,extra=[]])=>[title,indexOfId(from),indexOfId(to),extra.map(indexOfId)]);
   const transferTitles=iso==='2027-03-25'?{[`${indexOfId(8)}:${indexOfId(9)}`]:'Seoul → Busan'}:
     iso==='2027-03-30'?{[`${indexOfId(87)}:${indexOfId(90)}`]:'Incheon (ICN) → Kansai (KIX)'}:null;
   return {date:dayLabel.format(new Date(iso)),title:dayTitles[iso],items,parts,areas,transferTitles,budget:totals(entries),
-    note:iso==='2027-04-05'?'Opsi Haneda/Narita belum dipilih; titik ambil bagasi belum ditentukan.':'Jam di itinerary bukan jadwal transportasi yang terverifikasi.'};
+    note:iso==='2027-04-05'?'The airport (Haneda or Narita) and luggage pickup point are undecided.':'Itinerary times are not verified transport schedules.'};
 })});
 
 $('sync').onclick=sync;
@@ -423,8 +424,8 @@ window.initItineraryMap=()=>{
   map=new google.maps.Map($('map'),{center:{lat:36.5,lng:131},zoom:5,maxZoom:17,streetViewControl:false,mapTypeControl:false,fullscreenControl:true,clickableIcons:false});
   popup=new google.maps.InfoWindow(); drawMap();
 };
-window.gm_authFailure=()=>{$('map-note').textContent='Google Maps menolak key atau domain ini. Itinerary tetap tersedia.';};
+window.gm_authFailure=()=>{$('map-note').textContent='Google Maps rejected the key or domain. The itinerary is still available.';};
 // Public browser key for itin-korsel-japan. Restrict the deployed domain in Google Cloud.
-const mapParams=new URLSearchParams({key:'AIzaSyBWsYheRNX8MmEBEpgVCj-gvAgGizsH2ak',loading:'async',callback:'initItineraryMap',language:'id'});
+const mapParams=new URLSearchParams({key:'AIzaSyBWsYheRNX8MmEBEpgVCj-gvAgGizsH2ak',loading:'async',callback:'initItineraryMap',language:'en'});
 const mapScript=document.createElement('script'); mapScript.async=true; mapScript.src=`https://maps.googleapis.com/maps/api/js?${mapParams}`;
-mapScript.onerror=()=>{$('map-note').textContent='Peta tidak termuat. Daftar itinerary tetap tersedia.';}; document.head.append(mapScript);
+mapScript.onerror=()=>{$('map-note').textContent='The map could not load. The itinerary is still available.';}; document.head.append(mapScript);
