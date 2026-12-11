@@ -19,11 +19,39 @@ window.placeRows = {
 
 // Access points and repeated hotel starts/returns, matched to Sheet1 row IDs.
 window.routeAnchors = {
+  24:['Al Madina Masjid Busan',35.079905,128.970235],
   103:['Hotel Chuo Bridge',34.6486,135.5050],117:['Hotel Chuo Bridge',34.6486,135.5050],
+  107:['Area makan siang · Osaka Castle Park',34.685235,135.529204,true],
   135:['Hotel Chuo Bridge',34.6486,135.5050],
   152:['Ace Inn Asakusa',35.72183,139.79502],155:['Ace Inn Asakusa',35.72183,139.79502],
   169:['Ace Inn Asakusa',35.72183,139.79502],173:['Ace Inn Asakusa',35.72183,139.79502],
+  183:['Halal Wagyu Ramen Shinjuku-tei',35.69184,139.706406],
   185:['Ace Inn Asakusa',35.72183,139.79502]
+};
+
+// Display-only references for activities without a confirmed stop. The route
+// row is the destination of the existing mapped leg; area rows use nearby stops.
+window.routePinReferences = {
+  13:14,16:17,23:24,26:27,28:29,31:32,
+  51:52,53:54,57:58,61:62,63:64,69:70,72:73,74:75,76:77,
+  83:84,86:87,89:90,92:93,94:95,99:100,
+  108:109,110:111,121:122,124:125,126:127,131:132,
+  136:137,138:139,141:142,145:146,148:149,
+  156:157,158:159,161:162,165:166,174:175,176:177,180:181,189:190,191:193,194:195
+};
+window.areaPinReferences = {
+  88:[87,'Area keberangkatan ICN · gate belum ditentukan'],
+  112:[111,'Area Shinsekai / Hotel Chuo Bridge · restoran belum dipilih'],
+  123:[122,'Area Nara Park · restoran belum dipilih'],129:[128,'Area Kawaramachi · restoran belum dipilih'],
+  144:[143,'Area Kyoto Mosque · restoran belum dipilih'],150:[149,'Area Ace Inn Asakusa · restoran belum dipilih'],
+  151:[149,'Area Ace Inn Asakusa · titik acuan, tujuan malam belum ditentukan'],
+  160:[159,'Area Nakameguro · restoran belum dipilih'],178:[177,'Area Harajuku · restoran belum dipilih'],
+  192:[193,'Area Ginza · restoran belum dipilih'],196:[195,'Area Akihabara · restoran belum dipilih'],
+  197:[195,'Akihabara · titik acuan, lokasi ambil bagasi belum ditentukan']
+};
+window.pinPlaceSources = {
+  24:'https://pray.zone/saha-gu/mosques/al-madina-masjid-busan',
+  183:'https://www.navitime.co.jp/poi?spot=01378-95521604759'
 };
 
 // Ordered station chains checked against the operators' network maps. These describe

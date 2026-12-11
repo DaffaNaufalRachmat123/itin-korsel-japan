@@ -111,7 +111,7 @@ function enrich(iso,rows,{original=false}={}) {
     // Renamed vendors in the mixed day still refer to these same two locations.
     const k=iso==='2027-03-30' && id===82?1:iso==='2027-03-30' && id===85?3:matched;
     const point=k>=0?korea.stops[k]:null;
-    const place=(!original && window.routeAnchors[id]) || window.placeRows[id] || (point && [point[1],...point[2],point[3]]);
+    const place=window.routeAnchors[id] || window.placeRows[id] || (point && [point[1],...point[2],point[3]]);
     const known=id && (sameNotes || normalize(row.remarks)===normalize(baseline.get(iso)?.find(item=>item.id===id)?.remarks));
     const [kind,label]=transport(row,id);
     const entry={...row,id,name:place?.[0] || row.vendor || row.activity,position:place?.slice(1,3) || null,approx:!!place?.[3],kind,label,
@@ -160,6 +160,22 @@ function enrich(iso,rows,{original=false}={}) {
       connected.push({...route,entry,from});
     }
   }
+  const byId=new Map(entries.map(entry=>[entry.id,entry]));
+  for (const entry of entries) {
+    if (entry.position) continue;
+    const destination=byId.get(window.routePinReferences[entry.id]);
+    const area=window.areaPinReferences[entry.id];
+    if (destination?.position) {
+      const parts=connected.filter(part=>part.entry===destination);
+      entry.mapPin={position:parts.at(-1)?.path.at(-1) || destination.position,
+        note:`Titik tiba di area ${destination.name}.`,route:parts};
+    } else if (area) {
+      entry.mapPin={position:byId.get(area[0]).position,note:area[1],area:true};
+    } else if (entry.id===198) {
+      entry.mapPin={position:byId.get(195).position,area:true,
+        note:'Titik acuan di Akihabara, bukan lokasi check-in. Lihat dua pin opsi bandara: Haneda dan Narita.'};
+    }
+  }
   return {iso,entries,geometry:connected,sameOrder,sameNotes,count,total};
 }
 
@@ -190,7 +206,7 @@ function totals(entries) {
   return (Object.entries(sums).map(([c,{low,high,estimate}])=>`${estimate?'≈':''}${symbols[c]}${formatNumber.format(low)}${high!==low?`–${formatNumber.format(high)}`:''}`).join(' · ') || '—')+(partial?' · belum termasuk biaya tanpa nominal':'');
 }
 
-let data=baseline, date='2027-03-25', map, popup, markers=[], lines=[], activeDay;
+let data=baseline, date='2027-03-25', map, popup, pinOverlay, lines=[], activeDay;
 try {
   const saved=JSON.parse(localStorage.getItem(storageKey));
   if (saved?.csv && Date.now()-saved.time<7*86400000 && saved.time<=Date.now()) {
@@ -206,14 +222,16 @@ function showDetail(entry,index) {
   const paragraph=text=>{if (text) {const p=document.createElement('p'); p.textContent=text; detail.append(p);}};
   paragraph([entry.start,entry.end,entry.vendor,entry.idr,entry.local].filter(Boolean).join(' · '));
   paragraph(entry.connection?.[0] || entry.label);
+  paragraph(entry.mapPin?.note || (entry.id===107?'Titik acuan di Osaka Castle Park; restoran belum dipilih.':''));
   paragraph(entry.pending || (entry.kind && entry.kind!=='WALKING'?'Jam di sheet adalah rencana, bukan jadwal terverifikasi.':''));
-  const incoming=activeDay.geometry.filter(part=>part.entry===entry);
+  const incoming=entry.mapPin?.route || activeDay.geometry.filter(part=>part.entry===entry);
   if (incoming.some(part=>part.schematic)) paragraph('Garis penerbangan hanya menghubungkan bandara, bukan lintasan pesawat yang sebenarnya.');
   for (const note of new Set(incoming.map(part=>part.alternative).filter(Boolean))) paragraph(note);
   if (incoming.length) {
     paragraph(`Rute dari ${incoming[0].from.name}: ${modesFor(incoming)}`);
   }
   paragraph(entry.remarks);
+  if (window.pinPlaceSources[entry.id]) detail.append(link(window.pinPlaceSources[entry.id],'Sumber titik peta ↗'));
   if (entry.connection?.length>1) {
     const sources=document.createElement('div'); sources.append('Sumber rute: ');
     entry.connection.slice(1).forEach((key,i)=>{const [name,url]=window.operatorSources[key]; if(i) sources.append(' · '); sources.append(link(url,name));});
@@ -238,23 +256,25 @@ function render() {
   $('day-date').textContent=dayLabel.format(new Date(date));
   $('day-title').textContent=({'2027-03-24':'Jakarta → Incheon','2027-03-25':'Incheon → Seoul → Busan','2027-03-26':'Busan','2027-03-27':'Busan → Seoul','2027-03-28':'Seoul · Anguk & Yeouido','2027-03-29':'Seoul · Seongsu & Jamsil','2027-03-30':'Seoul → Osaka','2027-03-31':'Osaka','2027-04-01':'Osaka → Nara → Kyoto','2027-04-02':'Kyoto → Tokyo','2027-04-03':'Tokyo · Sakura & Asakusa','2027-04-04':'Tokyo · Shinjuku & Shibuya','2027-04-05':'Tokyo · Toyosu & keberangkatan'})[date] || 'Itinerary harian';
   $('budget').textContent=`Budget tercatat: ${totals(activeDay.entries)}`;
-  $('coverage').textContent=`${activeDay.count}/${activeDay.total} perpindahan antar-pin terhubung · bukan verifikasi jadwal`;
+  $('coverage').textContent=`${activeDay.count}/${activeDay.total} rute utama terpetakan · bukan verifikasi jadwal`;
   $('stops').replaceChildren(...activeDay.entries.map((entry,i)=>{
     const li=document.createElement('li'), button=document.createElement('button'); button.type='button'; button.className='stop'; button.setAttribute('aria-pressed','false');
     const num=document.createElement('span'), time=document.createElement('time'), name=document.createElement('span');
     num.textContent=i+1; time.textContent=entry.start; name.textContent=entry.activity;
     const incoming=activeDay.geometry.filter(part=>part.entry===entry);
-    if (entry.label || entry.position || entry.pending) {
+    if (entry.label || entry.position || entry.pending || entry.mapPin) {
       const sub=document.createElement('small');
-      sub.textContent=[entry.position && `${entry.name}${entry.approx?' (area)':''}`,incoming.length?(incoming.some(part=>part.alternative)?'Opsi: ':'')+modesFor(incoming):entry.label,entry.kind && !entry.position && entry.vendor,entry.pending && 'Perlu konfirmasi'].filter(Boolean).join(' · ');
+      sub.textContent=[entry.position && `${entry.name}${entry.approx?' (area)':''}`,entry.mapPin?.note,incoming.length?(incoming.some(part=>part.alternative)?'Opsi: ':'')+modesFor(incoming):entry.label,entry.pending && 'Perlu konfirmasi'].filter(Boolean).join(' · ');
       name.append(sub);
     }
     button.append(num,time,name); li.append(button);
     button.onclick=()=>{
       showDetail(entry,i);
-      if (map && entry.position) {
-        map.panTo(latLng(entry.position));
+      const position=pinPosition(entry);
+      if (map && position) {
+        popup.close();
         if ((map.getZoom() ?? 0)<13) map.setZoom(15);
+        map.panTo(latLng(position));
       }
     };
     return li;
@@ -263,8 +283,64 @@ function render() {
 }
 
 const latLng = ([lat,lng])=>({lat,lng});
+const pinPosition = entry => entry.position || entry.mapPin?.position;
+
+function drawPins(pins) {
+  const overlay=new google.maps.OverlayView();
+  const buttons=pins.map(({entry,index,position})=>{
+    const button=document.createElement('button');
+    button.type='button'; button.className='map-pin'; button.dataset.number=String(index+1);
+    button.classList.toggle('reference',!!entry.mapPin?.area || !!entry.approx);
+    const titleText=`${index+1}. ${entry.activity}`;
+    button.textContent=index+1; button.title=titleText;
+    button.setAttribute('aria-label',titleText);
+    button.onclick=()=>{
+      showDetail(entry,index);
+      const content=document.createElement('div'); content.className='popup';
+      const title=document.createElement('strong'); title.textContent=titleText; content.append(title);
+      if (entry.mapPin?.note) {const note=document.createElement('p'); note.textContent=entry.mapPin.note; content.append(note);}
+      if (entry.photo) {
+        const [url,credit,author,area]=entry.photo;
+        const img=document.createElement('img'); img.src=url; img.alt=`${area?'Area ':''}${entry.name}`;
+        img.onerror=()=>img.remove(); content.append(img,link(credit,`Foto${area?' area':''}: ${author} ↗`));
+      }
+      popup.setContent(content); popup.setPosition(position); popup.open({map});
+    };
+    const leader=document.createElement('span'); leader.className='pin-leader';
+    return {button,leader,position:new google.maps.LatLng(position)};
+  });
+  const layer=document.createElement('div'); layer.className='pin-layer';
+  overlay.onAdd=()=>{
+    for (const {button,leader} of buttons) {
+      google.maps.OverlayView.preventMapHitsAndGesturesFrom(button); layer.append(leader,button);
+    }
+    overlay.getPanes().overlayMouseTarget.append(layer);
+  };
+  overlay.onRemove=()=>layer.remove();
+  overlay.draw=()=>{
+    const projection=overlay.getProjection(), used=[];
+    const offsets=[[0,0]];
+    for (const r of [29,57,85,113]) for (let i=0;i<8;i++) {
+      offsets.push([r*Math.cos(i*Math.PI/4),r*Math.sin(i*Math.PI/4)]);
+    }
+    for (const {button,leader,position} of buttons) {
+      const point=projection.fromLatLngToDivPixel(position);
+      if (!point) continue;
+      const candidates=offsets.map(([dx,dy])=>[point.x+dx,point.y+dy]);
+      const [x,y]=candidates.find(([x,y])=>used.every(([u,v])=>Math.hypot(x-u,y-v)>=27)) || candidates.at(-1);
+      used.push([x,y]);
+      button.style.left=`${x}px`; button.style.top=`${y}px`;
+      leader.style.left=`${point.x}px`; leader.style.top=`${point.y}px`;
+      leader.style.width=`${Math.hypot(x-point.x,y-point.y)}px`;
+      leader.style.transform=`rotate(${Math.atan2(y-point.y,x-point.x)}rad)`;
+    }
+  };
+  overlay.setMap(map);
+  return overlay;
+}
+
 function drawMap() {
-  popup.close(); [...markers,...lines].forEach(item=>item.setMap(null)); markers=[]; lines=[];
+  popup.close(); pinOverlay?.setMap(null); lines.forEach(item=>item.setMap(null)); lines=[];
   const bounds=new google.maps.LatLngBounds();
   for (const {entry,path,kind,source,alternative,schematic} of activeDay.geometry) {
     const track=path.map(latLng); track.forEach(p=>bounds.extend(p));
@@ -279,39 +355,21 @@ function drawMap() {
     });
     lines.push(polyline);
   }
-  const grouped=new Map();
-  activeDay.entries.forEach((entry,i)=>{
-    if (!entry.position) return;
-    const key=entry.position.join(','); if (!grouped.has(key)) grouped.set(key,[]); grouped.get(key).push([entry,i]);
+  const pins=activeDay.entries.flatMap((entry,index)=>{
+    const point=pinPosition(entry);
+    if (!point) return [];
+    const position=latLng(point); bounds.extend(position);
+    return [{entry,index,position}];
   });
-  for (const group of grouped.values()) {
-    const position=latLng(group[0][0].position); bounds.extend(position);
-    const marker=new google.maps.Marker({map,position,label:String(group[0][1]+1),title:group.map(([entry,i])=>`${i+1}. ${entry.name}`).join(' / ')});
-    marker.addListener('click',()=>{
-      showDetail(...group[0]); const content=document.createElement('div'); content.className='popup';
-      const photo=document.createElement('div'); content.append(photo);
-      function showPhoto(entry) {
-        photo.replaceChildren();
-        if (!entry.photo) return;
-        const [url,credit,author,area]=entry.photo;
-        const img=document.createElement('img'); img.src=url; img.alt=`${area?'Area ':''}${entry.name}`;
-        img.onerror=()=>photo.replaceChildren(link(credit,'Lihat foto di sumber ↗'));
-        photo.append(img,link(credit,`Foto${area?' area':''}: ${author} ↗`));
-      }
-      showPhoto(group[0][0]);
-      for (const [entry,i] of group) {const button=document.createElement('button'); button.type='button'; button.textContent=`${i+1}. ${entry.activity}`; button.onclick=()=>{showDetail(entry,i);showPhoto(entry);}; content.append(button);}
-      popup.setContent(content); popup.open({map,anchor:marker});
-    });
-    markers.push(marker);
-  }
+  pinOverlay=drawPins(pins);
   const fit=()=>{
     if (bounds.isEmpty()) {map.setCenter({lat:35.6812,lng:139.7671}); map.setZoom(5);}
-    else if (grouped.size===1 && !lines.length) {map.setCenter(bounds.getCenter()); map.setZoom(13);}
-    else map.fitBounds(bounds,45);
+    else if (bounds.getNorthEast().equals(bounds.getSouthWest())) {map.setCenter(bounds.getCenter()); map.setZoom(13);}
+    else map.fitBounds(bounds,70);
   };
   $('fit-map').hidden=false; $('fit-map').onclick=fit; fit();
   const missing=activeDay.entries.filter(entry=>entry.pending).length;
-  $('map-note').textContent=!activeDay.sameNotes?'Data sheet berubah. Lintasan lama untuk hari ini tidak dipakai.':`${activeDay.count}/${activeDay.total} perpindahan antar-pin terhubung${missing?` · ${missing} aktivitas/opsi belum final`:''}`;
+  $('map-note').textContent=!activeDay.sameNotes?'Data sheet berubah. Lintasan lama untuk hari ini tidak dipakai.':`${pins.length} pin · ${activeDay.count}/${activeDay.total} rute utama${missing?` · ${missing} aktivitas/opsi belum final`:''}`;
 }
 
 async function sync() {

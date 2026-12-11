@@ -79,10 +79,7 @@ def street(kind, points, reason=None):
 
 # Source pins known from the workbook; repeated hotel pins represent explicit
 # starts/returns. Flight links join airport pairs only (not navigational tracks).
-HOTEL = [35.72183,139.79502]
-OSAKA = [34.6486,135.5050]
-anchor = {3.1:[37.4492,126.4504],103:OSAKA,117:OSAKA,
-          135:OSAKA,152:HOTEL,155:HOTEL,169:HOTEL,173:HOTEL,185:HOTEL}
+ICN = [37.4492,126.4504]
 AIRPORTS = {'haneda':[35.5494,139.7798], 'narita':[35.7732,140.3929]}
 flights = {(3,3.1),(87,90)}
 taxi_confirmed = {87,139,142,146}
@@ -135,12 +132,11 @@ def jobs(day):
     previous = None
     entries = day['entries']
     if day['date']=='2027-03-24':
-        entries = [*entries, {'id':3.1,'position':anchor[3.1]}]
+        entries = [*entries, {'id':3.1,'position':ICN}]
     pieces = day['geometry']
     for entry in entries:
-        eid=entry['id']; position=anchor.get(eid,entry.get('position'))
-        if not position: continue
-        entry = {**entry,'position':position}
+        eid=entry['id']
+        if not entry.get('position'): continue
         if previous:
             pid=previous['id']
             parts = [p for p in pieces if pid<p['id']<=eid]
