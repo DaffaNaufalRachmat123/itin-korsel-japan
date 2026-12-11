@@ -432,7 +432,7 @@ window.initItineraryMap=()=>{
   popup=new google.maps.InfoWindow(); drawMap();
 };
 window.gm_authFailure=()=>{$('map-note').textContent='Google Maps menolak key atau domain ini. Itinerary tetap tersedia.';};
-// Public browser key, same as itin-korsel. Restrict the deployed domain in Google Cloud.
-const mapParams=new URLSearchParams({key:'AIzaSyCt1oYwvqiH5ao9T6YAOI3LY_neBcLz7Hs',loading:'async',callback:'initItineraryMap',language:'id'});
+// Public browser key for itin-korsel-japan. Restrict the deployed domain in Google Cloud.
+const mapParams=new URLSearchParams({key:'AIzaSyBWsYheRNX8MmEBEpgVCj-gvAgGizsH2ak',loading:'async',callback:'initItineraryMap',language:'id'});
 const mapScript=document.createElement('script'); mapScript.async=true; mapScript.src=`https://maps.googleapis.com/maps/api/js?${mapParams}`;
 mapScript.onerror=()=>{$('map-note').textContent='Peta tidak termuat. Daftar itinerary tetap tersedia.';}; document.head.append(mapScript);
