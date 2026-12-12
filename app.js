@@ -74,6 +74,10 @@ function sheetTime(value) {
 
 const baseline = readItinerary(window.workbookCsv);
 const rowKey = row => [row.activity,row.vendor].map(normalize).join('|');
+const legKey=(from,to,rows)=>JSON.stringify([from.position,to.position,rows.map(row=>[rowKey(row),row.start,row.end,normalize(row.remarks)])]);
+const routeText=row=>/→|\b(?:transport|bus|walking|subway|metro|train|fuji excursion|taxi)\b|jalan kaki|perjalanan|kembali ke/.test(normalize(`${row.activity} ${row.vendor}`));
+const legHints=rows=>rows.filter(routeText).map(row=>`${row.activity} ${row.vendor}`);
+const liveRoutes = new Map(), livePlaces = new Map();
 const identities = new Map();
 for (const rows of baseline.values()) for (const row of rows) {
   const key = rowKey(row);
@@ -81,6 +85,29 @@ for (const rows of baseline.values()) for (const row of rows) {
 }
 
 function referenceId(row) { return identities.get(rowKey(row)); }
+function fujiStop(row) {
+  const activity=normalize(row.activity), vendor=normalize(row.vendor);
+  if (vendor==='fuji excursion') {
+    if (/→\s*kawaguchiko$/.test(activity)) return 'kawaguchiko';
+    if (/→\s*shinjuku$/.test(activity)) return 'shinjuku';
+  }
+  if (/^hotel\s*→\s*shinjuku station$/.test(vendor)) return 'shinjuku';
+  if (vendor==='red line bus') {
+    if (/→\s*oishi park$/.test(activity)) return 'park';
+    if (/kawaguchiko station$/.test(activity)) return 'kawaguchiko';
+  }
+  if (vendor==='oishi park') return 'park';
+  if (vendor==='lake kawaguchi') return 'lake';
+  if (vendor==='shinjuku gyoen national garden') return 'gyoen';
+  return null;
+}
+
+function placeQuery(row) {
+  const {activity,vendor}=row;
+  for (const text of [vendor,activity]) if (text.includes('→')) return text.split('→').at(-1).trim();
+  if (routeText(row)) return '';
+  return vendor || activity;
+}
 function transport(row,id) {
   const hint=normalize(`${row.activity} ${row.vendor}`), vendor=normalize(row.vendor);
   const pending=window.pendingRows[id];
@@ -94,6 +121,7 @@ function transport(row,id) {
   if (/metro|subway/.test(hint) && /\bjr\b|kintetsu|hankyu|tokyu/.test(hint)) return ['TRAIN',vendor.includes('/')?'Subway / train · not yet selected':'Subway + train'];
   if (/metro|subway/.test(hint)) return ['SUBWAY','Subway'];
   if (/randen/.test(hint)) return ['TRAIN','Tram + train'];
+  if (/fuji excursion/.test(hint)) return ['TRAIN','Fuji Excursion'];
   if (/\bjr\b|railway/.test(hint)) return ['TRAIN',pending?'Train · line not yet confirmed':'Train'];
   if (pending || /→|perjalanan |^transport|^return to|^kembali ke/.test(hint)) return ['PENDING','Transfer · transport mode not yet confirmed'];
   return [null,''];
@@ -106,16 +134,20 @@ function enrich(iso,rows,{original=false}={}) {
   const sameOrder = baseline.get(iso)?.length===rows.length && rows.every((row,i)=>rowKey(row)===rowKey(baseline.get(iso)[i]));
   // A synced reorder or changed destination/transport never inherits old geometry.
   const sameNotes = sameOrder && rows.every((row,i)=>normalize(row.remarks)===normalize(baseline.get(iso)[i].remarks));
+  const isFujiDay = rows.some(row=>fujiStop(row)==='kawaguchiko') && rows.some(row=>fujiStop(row)==='park');
+  const nearbyFujiPlaces=isFujiDay?{'shinjuku gyoen national garden':175,'takeshita street':177,'omotesando':179,'shibuya':181,'shinjuku-tei':183,'kabukicho':184,'jr / tokyo metro':182}:{};
   const entries=rows.map((row,i)=>{
-    const id=referenceId(row) || (sameOrder ? baseline.get(iso)[i].id : null);
+    const id=referenceId(row) || (sameOrder ? baseline.get(iso)[i].id : null) ||
+      (Object.hasOwn(nearbyFujiPlaces,normalize(row.vendor))?nearbyFujiPlaces[normalize(row.vendor)]:null);
     const matched=korea?.activities.findIndex((a,j)=>normalize(a)===normalize(row.activity) && normalize(korea.vendors[j])===normalize(row.vendor)) ?? -1;
     // Renamed vendors in the mixed day still refer to these same two locations.
     const k=iso==='2027-03-30' && id===82?1:iso==='2027-03-30' && id===85?3:matched;
     const point=k>=0?korea.stops[k]:null;
-    const place=window.routeAnchors[id] || window.placeRows[id] || (point && [point[1],...point[2],point[3]]);
+    const fuji=isFujiDay?fujiStop(row):null;
+    const place=window.fujiRoutes?.places[fuji] || window.routeAnchors[id] || window.placeRows[id] || (point && [point[1],...point[2],point[3]]) || livePlaces.get(`${iso}|${rowKey(row)}`);
     const known=id && (sameNotes || normalize(row.remarks)===normalize(baseline.get(iso)?.find(item=>item.id===id)?.remarks));
     const [kind,label]=transport(row,id);
-    const entry={...row,id,name:place?.[0] || row.vendor || row.activity,position:place?.slice(1,3) || null,approx:!!place?.[3],kind,label,
+    const entry={...row,id,fuji,name:place?.[0] || row.vendor || row.activity,position:place?.slice(1,3) || null,approx:!!place?.[3],kind,label,
       photo:k>=0?window.koreaPhotos[koreaIndex]?.[k]:window.japanPhotos?.[id],
       connection:known?window.japanConnections[id]:null,pending:window.pendingRows[id]};
     if (sameNotes && id) {
@@ -137,17 +169,31 @@ function enrich(iso,rows,{original=false}={}) {
   });
   if (original || !window.pinConnections) return {iso,entries,geometry,sameOrder,sameNotes};
   if (iso==='2027-03-24') entries.push({id:3.1,activity:'Arrive at Incheon (ICN) · 25 March',name:'Incheon International Airport',position:[37.4492,126.4504],start:'06:50',kind:'FLIGHT',label:'Flight · continuation from CGK'});
-  const connected=[];
+  const connected=[], unresolved=[];
+  const baseRows=baseline.get(iso) || [];
   let previous=null, count=0, total=0;
   for (const entry of entries) {
     if (!entry.position) continue;
     if (previous && entry.position.join(',')!==previous.position.join(',')) {
       total++;
+      const between=entries.slice(entries.indexOf(previous)+1,entries.indexOf(entry)+1);
+      const key=legKey(previous,entry,between);
+      const before=baseRows.findIndex(row=>row.id===previous.id), after=baseRows.findIndex(row=>row.id===entry.id);
+      const currentTransport=between.filter(routeText).map(rowKey);
+      const baseTransport=baseRows.slice(before+1,after+1).filter(routeText).map(rowKey);
+      const sameLeg=before>=0 && after>before && JSON.stringify(currentTransport)===JSON.stringify(baseTransport) &&
+        between.filter(routeText).every(row=>normalize(row.remarks)===normalize(baseRows.find(base=>rowKey(base)===rowKey(row))?.remarks));
       const trip=window.pinConnections[entry.id];
-      if (sameNotes && trip?.from===previous.id && trip.parts.length && !trip.unavailable) {
+      const fujiParts=window.fujiRoutes?.legs[`${previous.fuji}:${entry.fuji}`];
+      const matchingTokyoOption=isFujiDay && before>=0 && after>before &&
+        ((!currentTransport.length && [177,179,181,183,184].includes(entry.id)) ||
+         (entry.id===182 && normalize(entry.activity)==='shibuya → shinjuku' && normalize(entry.vendor)==='jr / tokyo metro'));
+      const tokyoParts=matchingTokyoOption && trip?.parts.map(part=>({...part,alternative:part.alternative || 'Mapped option; confirm the service and times with the operator.'}));
+      const parts=liveRoutes.get(key) || fujiParts || ((sameNotes || sameLeg || matchingTokyoOption) && trip?.from===previous.id && !trip.unavailable?(sameNotes || sameLeg?trip.parts:tokyoParts):null);
+      if (parts?.length) {
         count++;
-        connected.push(...trip.parts.map(part=>({...part,entry,from:previous})));
-      }
+        connected.push(...parts.map(part=>({...part,entry,from:previous})));
+      } else unresolved.push({key,previous,entry,between});
     }
     previous=entry;
   }
@@ -171,14 +217,17 @@ function enrich(iso,rows,{original=false}={}) {
       const parts=connected.filter(part=>part.entry===destination);
       entry.mapPin={position:parts.at(-1)?.path.at(-1) || destination.position,
         note:`Approximate arrival point near ${destination.name}.`,route:parts};
-    } else if (area) {
+    } else if (isFujiDay && window.fujiRoutes && /^(?:restoran sekitar kawaguchiko|fuji excursion)$/.test(normalize(entry.vendor))) {
+      entry.mapPin={position:window.fujiRoutes.places[normalize(entry.vendor)==='fuji excursion'?'shinjuku':'lake'].slice(1,3),area:true,
+        note:'Area reference only. No specific venue is confirmed.'};
+    } else if (area && byId.get(area[0])?.position) {
       entry.mapPin={position:byId.get(area[0]).position,note:area[1],area:true};
-    } else if (entry.id===198) {
+    } else if (entry.id===198 && byId.get(195)?.position) {
       entry.mapPin={position:byId.get(195).position,area:true,
         note:'Reference point in Akihabara, not a check-in location. See the Haneda and Narita airport option pins.'};
     }
   }
-  return {iso,entries,geometry:connected,sameOrder,sameNotes,count,total};
+  return {iso,entries,geometry:connected,sameOrder,sameNotes,count,total,unresolved,isFujiDay};
 }
 
 function link(href,label) {
@@ -257,7 +306,7 @@ function render() {
     button.setAttribute('aria-pressed',String(iso===date)); button.onclick=()=>{date=iso;render(); $('dates').querySelector('[aria-pressed=true]').focus();}; return button;
   }));
   $('day-date').textContent=dayLabel.format(new Date(date));
-  $('day-title').textContent=dayTitles[date] || 'Daily itinerary';
+  $('day-title').textContent=titleFor(activeDay);
   $('budget').textContent=`Recorded budget: ${totals(activeDay.entries)}`;
   $('coverage').textContent=`${activeDay.count}/${activeDay.total} main routes mapped · schedules not verified`;
   $('stops').replaceChildren(...activeDay.entries.map((entry,i)=>{
@@ -372,7 +421,7 @@ function drawMap() {
   };
   $('fit-map').hidden=false; $('fit-map').onclick=fit; fit();
   const missing=activeDay.entries.filter(entry=>entry.pending).length;
-  $('map-note').textContent=!activeDay.sameNotes?'Google Sheets data changed. Older paths are not shown for this date.':`${pins.length} pin · ${activeDay.count}/${activeDay.total} main routes${missing?` · ${missing} activities/options not yet confirmed`:''}`;
+  $('map-note').textContent=`${pins.length} pins · ${activeDay.count}/${activeDay.total} main routes${activeDay.count<activeDay.total?' · remaining paths unavailable':''}${missing?` · ${missing} activities/options not yet confirmed`:''}`;
 }
 
 async function sync() {
@@ -383,14 +432,39 @@ async function sync() {
     const csv=await response.text(), candidate=readItinerary(csv);
     const missingDays=[...baseline.keys()].filter(day=>!candidate.has(day));
     if (missingDays.length) throw new Error(`Missing required dates: ${missingDays.map(d=>dateLabel.format(new Date(d))).join(', ')}.`);
+    $('status').textContent='Matching routes and resolving changed stops…';
+    const priority=[...candidate.keys()].sort((a,b)=>Number(b===date)-Number(a===date));
+    let refreshed=0;
+    if (map && typeof window.google?.maps?.importLibrary==='function') {
+      const router=window.itinerarySyncRouting;
+      const lookups=new Map();
+      for (const iso of priority) for (const entry of enrich(iso,candidate.get(iso)).entries) {
+        const query=placeQuery(entry);
+        if (!entry.position && !entry.mapPin && query && entry.activity && !entry.id && !lookups.has(`${iso}|${rowKey(entry)}`)) lookups.set(`${iso}|${rowKey(entry)}`,{query,iso});
+      }
+      await router.run([...lookups].slice(0,10).map(([key,{query,iso}])=>async()=>{
+        try { const place=await router.withTimeout(router.resolvePlace(query,iso<='2027-03-29'?'South Korea':'Japan')); if (place) livePlaces.set(key,place); } catch { /* Keep unresolved locations visible in the itinerary. */ }
+      }));
+      const pending=priority.flatMap(iso=>enrich(iso,candidate.get(iso)).unresolved.map(leg=>({...leg,iso,hints:legHints(leg.between)})));
+      let quota=false;
+      await router.run(pending.filter(leg=>router.requirements(leg.hints).length).slice(0,16).map(({key,previous,entry,between,iso,hints})=>async()=>{
+        if (quota) return;
+        try {
+          const transport=between.find(routeText);
+          const parts=await router.withTimeout(router.findRoute({from:previous.position,to:entry.position,iso,hints,departure:transport?.start || previous.end || previous.start,region:iso<='2027-03-29'?'kr':'jp'}));
+          if (parts) {liveRoutes.set(key,parts); refreshed++;}
+        } catch (error) {quota=/quota|RESOURCE_EXHAUSTED/i.test(String(error));}
+      }));
+    }
     data=candidate; if(!data.has(date)) date=data.keys().next().value; render();
     let saved=true; try { localStorage.setItem(storageKey,JSON.stringify({time:Date.now(),csv})); } catch {saved=false;}
-    $('status').textContent=`Synced ${candidate.size} dates${saved?'':' · cache unavailable'}. Schedules are not verified.`;
+    $('status').textContent=`Synced ${candidate.size} dates${saved?'':' · cache unavailable'}. ${activeDay.count}/${activeDay.total} paths available for this date.${refreshed?' New Google routes are available for this visit.':''} Check departure times with the operators.`;
   } catch (error) { $('status').textContent=`${error.message} The previous itinerary is still displayed.`; }
   finally { $('sync').disabled=false; }
 }
 
 const dayTitles={'2027-03-24':'Jakarta → Incheon','2027-03-25':'Incheon → Seoul → Busan','2027-03-26':'Busan','2027-03-27':'Busan → Seoul','2027-03-28':'Seoul · Anguk & Yeouido','2027-03-29':'Seoul · Seongsu & Jamsil','2027-03-30':'Seoul → Osaka','2027-03-31':'Osaka','2027-04-01':'Osaka → Nara → Kyoto → Osaka','2027-04-02':'Osaka → Kyoto → Tokyo','2027-04-03':'Tokyo · Cherry Blossoms & Asakusa','2027-04-04':'Tokyo · Shinjuku & Shibuya','2027-04-05':'Tokyo · Toyosu & Departure'};
+const titleFor=day=>day.isFujiDay?'Tokyo → Kawaguchiko → Tokyo':dayTitles[day.iso] || 'Daily itinerary';
 const printAreas={
   '2027-03-24':[['Jakarta · CGK',3,3],['Incheon · ICN',3.1,3.1]],
   '2027-03-25':[['Incheon → Seoul',6,8],['Busan',9,18]],
@@ -400,7 +474,7 @@ const printAreas={
   '2027-04-02':[['Osaka',135,135],['Kyoto',136,146],['Tokyo',147,152]]
 };
 window.installItineraryPrint({readDays:selected=>[...data].filter(([iso])=>!selected || iso===selected).map(([iso,rows])=>{
-  const {entries,geometry}=enrich(iso,rows);
+  const day=enrich(iso,rows), {entries,geometry}=day;
   const number=entry=>entries.indexOf(entry)+1;
   const parts=geometry.map(part=>({...part,from:number(part.from),to:number(part.entry)}));
   const items=entries.map((entry,i)=>{
@@ -413,7 +487,7 @@ window.installItineraryPrint({readDays:selected=>[...data].filter(([iso])=>!sele
   const areas=printAreas[iso]?.map(([title,from,to,extra=[]])=>[title,indexOfId(from),indexOfId(to),extra.map(indexOfId)]);
   const transferTitles=iso==='2027-03-25'?{[`${indexOfId(8)}:${indexOfId(9)}`]:'Seoul → Busan'}:
     iso==='2027-03-30'?{[`${indexOfId(87)}:${indexOfId(90)}`]:'Incheon (ICN) → Kansai (KIX)'}:null;
-  return {date:dayLabel.format(new Date(iso)),title:dayTitles[iso],items,parts,areas,transferTitles,budget:totals(entries),
+  return {date:dayLabel.format(new Date(iso)),title:titleFor(day),items,parts,areas,transferTitles,budget:totals(entries),
     note:iso==='2027-04-05'?'The airport (Haneda or Narita) and luggage pickup point are undecided.':'Itinerary times are not verified transport schedules.'};
 })});
 
