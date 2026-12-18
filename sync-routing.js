@@ -135,6 +135,14 @@ window.itinerarySyncRouting = (()=>{
           if (parts) return tag(parts,'Taxi option; confirm fare and route with driver.');
         }
       }
+      // Google Transit API does not cover Japan; fall back to road path so manual Re-route still draws a route.
+      if (region==='jp') {
+        const fbMode=straight<=1500?'WALKING':'DRIVING';
+        for (const route of await queryMode(Route,{from,to,travelMode:fbMode,region})) {
+          const parts=extractParts(route,fbMode,from,to);
+          if (parts) return tag(parts,'Google Transit API is unavailable in Japan; showing road path (open route in Google Maps for live rail/bus).');
+        }
+      }
       return null;
     }
     for (const route of await queryMode(Route,{from,to,travelMode:primaryMode,region})) {
@@ -174,5 +182,14 @@ window.itinerarySyncRouting = (()=>{
     return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Route request timed out')),ms);})])
       .finally(()=>clearTimeout(timer));
   }
-  return {findRoute,resolvePlace,requirements,run,withTimeout};
+  async function fetchRoadPath({from,to,mode='WALKING',region='jp'}){
+    const {Route}=await google.maps.importLibrary('routes');
+    const routes=await queryMode(Route,{from,to,travelMode:mode,region});
+    for (const route of routes) {
+      const path=route.path?.map(coords);
+      if (path?.length>=2 && path.every(valid)) return path;
+    }
+    return null;
+  }
+  return {findRoute,fetchRoadPath,resolvePlace,requirements,run,withTimeout};
 })();

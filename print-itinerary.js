@@ -508,7 +508,8 @@ window.installItineraryPrint = ({readDays,tripTitle}) => {
     legend.append(make('span','◉ Approximate / area pin'));
     if (parts.some(part=>part.alternative)) legend.append(make('span','– – Alternative route'));
     if (parts.some(part=>part.kind==='FLIGHT')) legend.append(make('span','Flight lines are schematic, not actual flight paths.'));
-    if (parts.some(part=>part.kind!=='FLIGHT')) legend.append(make('span','Route data: © OpenStreetMap contributors.'));
+    if (parts.some(part=>part.source?.includes('mlit.go.jp'))) legend.append(make('span','Rail geometry: MLIT N02.'));
+    if (parts.some(part=>part.source?.includes('openstreetmap.org'))) legend.append(make('span','Other route data: © OpenStreetMap contributors.'));
     for (const note of extraNotes) if (note) legend.append(make('span',note));
     container.append(legend);
   }
