@@ -6,6 +6,7 @@ const months = ['january','february','march','april','may','june','july','august
 const colors = {WALKING:'#087d31',TRAIN:'#003bd6',SUBWAY:'#b00049',SHINKANSEN:'#7900ad',BUS:'#a54500',TAXI:'#805218',KTX:'#7900ad',AREX:'#007b8c',FLIGHT:'#466580'};
 const subwayRelations = new Set([2411153,8028808,444881,443279,443272,443281,443269,8015932]);
 const storageKey = 'korsel-japan-sheets-v2';
+const routingCacheKey = 'korsel-japan-routing-v1';
 const modeNames={WALKING:'Walking',TRAIN:'Train',TRAM:'Tram',SUBWAY:'Subway',SHINKANSEN:'Shinkansen',KTX:'KTX',AREX:'AREX',BUS:'Bus',TAXI:'Taxi',FLIGHT:'Flight'};
 const modesFor = parts => parts.map(part=>modeNames[part.kind] || part.kind).filter((mode,i,modes)=>i===0 || mode!==modes[i-1]).join(' → ');
 const formatNumber = new Intl.NumberFormat('en-GB');
@@ -79,6 +80,22 @@ const legKey=(from,to,rows)=>JSON.stringify([from.position,to.position,rows.map(
 const routeText=row=>/→|\b(?:transport|bus|walking|subway|metro|train|fuji excursion|taxi)\b|jalan kaki|perjalanan|kembali ke/.test(normalize(`${row.activity} ${row.vendor}`));
 const legHints=rows=>rows.filter(routeText).map(row=>`${row.activity} ${row.vendor}`);
 const liveRoutes = new Map(), livePlaces = new Map();
+try {
+  const cached=JSON.parse(localStorage.getItem(routingCacheKey));
+  if (cached && Date.now()-cached.time<7*86400000 && cached.time<=Date.now()) {
+    for (const [k,v] of cached.places || []) livePlaces.set(k,v);
+    for (const [k,v] of cached.routes || []) liveRoutes.set(k,v);
+  }
+} catch { /* Routing cache is optional. */ }
+function saveRoutingCache() {
+  try {
+    localStorage.setItem(routingCacheKey,JSON.stringify({
+      time:Date.now(),
+      places:[...livePlaces].slice(-80),
+      routes:[...liveRoutes].slice(-80)
+    }));
+  } catch { /* Local storage is optional. */ }
+}
 const identities = new Map();
 for (const rows of baseline.values()) for (const row of rows) {
   const key = rowKey(row);
@@ -128,6 +145,19 @@ function transport(row,id) {
   return [null,''];
 }
 
+function stayPlace(row,iso) {
+  const text=normalize(`${row.activity} ${row.vendor} ${row.remarks}`);
+  const isStay=/hotel chuo bridge|ace inn asakusa|airbnb hongdae|kembali ke hotel|return to hotel|istirahat di hotel|sekitar hotel/.test(text);
+  if (!isStay) return null;
+  const approx=/sekitar hotel/.test(text);
+  const hotel=text.includes('hotel chuo bridge')?window.placeRows[93]:
+    text.includes('ace inn asakusa')?window.placeRows[149]:
+    text.includes('airbnb hongdae')?window.placeRows[50]:
+    (iso>='2027-03-30' && iso<='2027-04-02')?window.placeRows[93]:
+    (iso>='2027-04-02' && iso<='2027-04-05')?window.placeRows[149]:
+    (iso>='2027-03-27' && iso<='2027-03-30')?window.placeRows[50]:null;
+  return hotel?[hotel[0],hotel[1],hotel[2],approx || !!hotel[3]]:null;
+}
 function enrich(iso,rows,{original=false}={}) {
   const koreaIndex = ['2027-03-25','2027-03-26','2027-03-27','2027-03-28','2027-03-29','2027-03-30'].indexOf(iso);
   const korea = window.koreaData[koreaIndex];
@@ -145,7 +175,7 @@ function enrich(iso,rows,{original=false}={}) {
     const k=iso==='2027-03-30' && id===82?1:iso==='2027-03-30' && id===85?3:matched;
     const point=k>=0?korea.stops[k]:null;
     const fuji=isFujiDay?fujiStop(row):null;
-    const place=window.fujiRoutes?.places[fuji] || window.routeAnchors[id] || window.placeRows[id] || (point && [point[1],...point[2],point[3]]) || livePlaces.get(`${iso}|${rowKey(row)}`);
+    const place=window.fujiRoutes?.places[fuji] || window.routeAnchors[id] || window.placeRows[id] || (point && [point[1],...point[2],point[3]]) || stayPlace(row,iso) || livePlaces.get(`${iso}|${rowKey(row)}`);
     const known=id && (sameNotes || normalize(row.remarks)===normalize(baseline.get(iso)?.find(item=>item.id===id)?.remarks));
     const [kind,label]=transport(row,id);
     const entry={...row,id,fuji,name:place?.[0] || row.vendor || row.activity,position:place?.slice(1,3) || null,approx:!!place?.[3],kind,label,
@@ -310,6 +340,8 @@ function render() {
   $('day-title').textContent=titleFor(activeDay);
   $('budget').textContent=`Recorded budget: ${totals(activeDay.entries)}`;
   $('coverage').textContent=`${activeDay.count}/${activeDay.total} main routes mapped · schedules not verified`;
+  const missingPaths=activeDay.total-activeDay.count;
+  if ($('reroute')) $('reroute').textContent=missingPaths>0?`↻ Re-route (${missingPaths} missing)`:'↻ Re-route';
   $('stops').replaceChildren(...activeDay.entries.map((entry,i)=>{
     const li=document.createElement('li'), button=document.createElement('button'); button.type='button'; button.className='stop'; button.setAttribute('aria-pressed','false');
     const num=document.createElement('span'), time=document.createElement('time'), name=document.createElement('span');
@@ -425,8 +457,52 @@ function drawMap() {
   $('map-note').textContent=`${pins.length} pins · ${activeDay.count}/${activeDay.total} main routes${activeDay.count<activeDay.total?' · remaining paths unavailable':''}${missing?` · ${missing} activities/options not yet confirmed`:''}`;
 }
 
+async function resolveAndRoute(targetData,targetIsos,{maxPlaces=10,maxRoutes=16}={}) {
+  let refreshed=0, resolvedPlaces=0, quota=false, lastError='';
+  if (!map || typeof window.google?.maps?.importLibrary!=='function') return {refreshed,resolvedPlaces,quota,lastError:'Google Maps is not ready yet.'};
+  const router=window.itinerarySyncRouting;
+  const lookups=new Map();
+  for (const iso of targetIsos) {
+    const entries=enrich(iso,targetData.get(iso)).entries;
+    for (let i=0;i<entries.length;i++) {
+      const entry=entries[i], next=entries[i+1];
+      if (entry.position || entry.mapPin || entry.id || !entry.activity) continue;
+      // Avoid creating duplicate pins on pure transport rows when the next row is already a destination.
+      if (routeText(entry) && next && !routeText(next)) continue;
+      const query=placeQuery(entry);
+      const cacheKey=`${iso}|${rowKey(entry)}`;
+      if (query && !livePlaces.has(cacheKey) && !lookups.has(cacheKey)) lookups.set(cacheKey,{query,iso});
+    }
+  }
+  await router.run([...lookups].slice(0,maxPlaces).map(([key,{query,iso}])=>async()=>{
+    if (quota) return;
+    try {
+      const place=await router.withTimeout(router.resolvePlace(query,iso<='2027-03-29'?'South Korea':'Japan'));
+      if (place) {livePlaces.set(key,place); resolvedPlaces++;}
+    } catch (error) {
+      if (/quota|RESOURCE_EXHAUSTED/i.test(String(error))) quota=true;
+      else lastError=error?.message || String(error);
+    }
+  }));
+  const pending=targetIsos.flatMap(iso=>enrich(iso,targetData.get(iso)).unresolved.map(leg=>({...leg,iso,hints:legHints(leg.between)})));
+  await router.run(pending.slice(0,maxRoutes).map(({key,previous,entry,between,iso,hints})=>async()=>{
+    if (quota) return;
+    try {
+      const transport=between.find(routeText);
+      const parts=await router.withTimeout(router.findRoute({from:previous.position,to:entry.position,iso,hints,departure:transport?.start || previous.end || previous.start,region:iso<='2027-03-29'?'kr':'jp'}));
+      if (parts) {liveRoutes.set(key,parts); refreshed++;}
+    } catch (error) {
+      if (/quota|RESOURCE_EXHAUSTED/i.test(String(error))) quota=true;
+      else lastError=error?.message || String(error);
+    }
+  }));
+  if (resolvedPlaces || refreshed) saveRoutingCache();
+  return {refreshed,resolvedPlaces,quota,lastError};
+}
+
 async function sync() {
-  $('sync').disabled=true; $('status').textContent='Fetching itinerary from Google Sheets…';
+  $('sync').disabled=true; if ($('reroute')) $('reroute').disabled=true;
+  $('status').textContent='Fetching itinerary from Google Sheets…';
   try {
     const response=await fetch('/api/itinerary',{cache:'no-store',signal:AbortSignal.timeout(15000)});
     if (!response.ok) throw new Error((await response.json().catch(()=>({}))).error || `HTTP ${response.status}`);
@@ -435,34 +511,48 @@ async function sync() {
     if (missingDays.length) throw new Error(`Missing required dates: ${missingDays.map(d=>dateLabel.format(new Date(d))).join(', ')}.`);
     $('status').textContent='Matching routes and resolving changed stops…';
     const priority=[...candidate.keys()].sort((a,b)=>Number(b===date)-Number(a===date));
-    let refreshed=0;
-    if (map && typeof window.google?.maps?.importLibrary==='function') {
-      const router=window.itinerarySyncRouting;
-      const lookups=new Map();
-      for (const iso of priority) for (const entry of enrich(iso,candidate.get(iso)).entries) {
-        if (entry.position || entry.mapPin || entry.id || !entry.activity) continue;
-        const query=placeQuery(entry);
-        if (query && !lookups.has(`${iso}|${rowKey(entry)}`)) lookups.set(`${iso}|${rowKey(entry)}`,{query,iso});
-      }
-      await router.run([...lookups].slice(0,10).map(([key,{query,iso}])=>async()=>{
-        try { const place=await router.withTimeout(router.resolvePlace(query,iso<='2027-03-29'?'South Korea':'Japan')); if (place) livePlaces.set(key,place); } catch { /* Keep unresolved locations visible in the itinerary. */ }
-      }));
-      const pending=priority.flatMap(iso=>enrich(iso,candidate.get(iso)).unresolved.map(leg=>({...leg,iso,hints:legHints(leg.between)})));
-      let quota=false;
-      await router.run(pending.filter(leg=>router.requirements(leg.hints).length).slice(0,16).map(({key,previous,entry,between,iso,hints})=>async()=>{
-        if (quota) return;
-        try {
-          const transport=between.find(routeText);
-          const parts=await router.withTimeout(router.findRoute({from:previous.position,to:entry.position,iso,hints,departure:transport?.start || previous.end || previous.start,region:iso<='2027-03-29'?'kr':'jp'}));
-          if (parts) {liveRoutes.set(key,parts); refreshed++;}
-        } catch (error) {quota=/quota|RESOURCE_EXHAUSTED/i.test(String(error));}
-      }));
-    }
+    const {refreshed,quota}=await resolveAndRoute(candidate,priority);
     data=candidate; if(!data.has(date)) date=data.keys().next().value; render();
     let saved=true; try { localStorage.setItem(storageKey,JSON.stringify({time:Date.now(),csv})); } catch {saved=false;}
-    $('status').textContent=`Synced ${candidate.size} dates${saved?'':' · cache unavailable'}. ${activeDay.count}/${activeDay.total} paths available for this date.${refreshed?' New Google routes are available for this visit.':''} Check departure times with the operators.`;
+    $('status').textContent=`Synced ${candidate.size} dates${saved?'':' · cache unavailable'}. ${activeDay.count}/${activeDay.total} paths available for this date.${refreshed?' New Google routes cached.':''}${quota?' Google Maps quota reached.':''} Check departure times with the operators.`;
   } catch (error) { $('status').textContent=`${error.message} The previous itinerary is still displayed.`; }
-  finally { $('sync').disabled=false; }
+  finally { $('sync').disabled=false; if ($('reroute')) $('reroute').disabled=false; }
+}
+
+async function reroute() {
+  if (!data.has(date)) return;
+  $('sync').disabled=true; $('reroute').disabled=true;
+  const label=dateLabel.format(new Date(date));
+  try {
+    const before=enrich(date,data.get(date));
+    if (before.unresolved.length===0) {
+      // Only refresh cached live legs on this date if the user explicitly clicks Re-route.
+      const dayKeys=new Set();
+      let prev=null;
+      for (const e of before.entries) {
+        if (!e.position) continue;
+        if (prev && e.position.join(',')!==prev.position.join(',')) {
+          const between=before.entries.slice(before.entries.indexOf(prev)+1,before.entries.indexOf(e)+1);
+          const k=legKey(prev,e,between);
+          if (liveRoutes.has(k)) dayKeys.add(k);
+        }
+        prev=e;
+      }
+      if (!dayKeys.size) {
+        $('status').textContent=`All ${before.count}/${before.total} paths for ${label} are already mapped from verified routes.`;
+        return;
+      }
+      for (const k of dayKeys) liveRoutes.delete(k);
+    }
+    $('status').textContent=`Re-routing ${label}…`;
+    const {refreshed,resolvedPlaces,quota,lastError}=await resolveAndRoute(data,[date],{maxPlaces:12,maxRoutes:16});
+    render();
+    $('status').textContent=`Re-routed ${label}: ${activeDay.count}/${activeDay.total} paths available${refreshed?` (${refreshed} newly mapped & cached)`:''}${resolvedPlaces?` · ${resolvedPlaces} place(s) resolved`:''}.${quota?' Google Maps quota reached.':lastError && !refreshed?` (${lastError})`:''}`;
+  } catch (error) {
+    $('status').textContent=`Re-route failed: ${error.message}`;
+  } finally {
+    $('sync').disabled=false; $('reroute').disabled=false;
+  }
 }
 
 const dayTitles={'2027-03-24':'Jakarta → Incheon','2027-03-25':'Incheon → Seoul → Busan','2027-03-26':'Busan','2027-03-27':'Busan → Seoul','2027-03-28':'Seoul · Anguk & Yeouido','2027-03-29':'Seoul · Seongsu & Jamsil','2027-03-30':'Seoul → Osaka','2027-03-31':'Osaka','2027-04-01':'Osaka → Nara → Kyoto → Osaka','2027-04-02':'Osaka → Kyoto → Tokyo','2027-04-03':'Tokyo · Cherry Blossoms & Asakusa','2027-04-04':'Tokyo · Shinjuku & Shibuya','2027-04-05':'Tokyo · Toyosu & Departure'};
@@ -483,6 +573,7 @@ function hubFor(entry,iso,areas,index) {
   if (/kansai|\bkix\b/i.test(name)) return 'Kansai (KIX)';
   if (/narita|\bnrt\b/i.test(name)) return 'Narita (NRT)';
   if (/haneda|\bhnd\b/i.test(name)) return 'Haneda (HND)';
+  if (/kiyomizu|kyoto/i.test(name)) return 'Kyoto';
   if (entry.fuji && entry.fuji!=='shinjuku' && entry.fuji!=='gyoen') return 'Kawaguchiko';
   const area=areas?.find(([,lo,hi,extra=[]])=>(index>=lo && index<=hi) || extra.includes(index));
   if (area?.[0] && !/[→/]/.test(area[0])) return area[0];
@@ -510,6 +601,7 @@ window.installItineraryPrint({tripTitle:'Cherry Blossom · Korea & Japan',readDa
 })});
 
 $('sync').onclick=sync;
+if ($('reroute')) $('reroute').onclick=reroute;
 render();
 window.initItineraryMap=()=>{
   window.dispatchEvent(new Event('itinerary-google-maps-ready'));

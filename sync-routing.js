@@ -42,40 +42,104 @@ window.itinerarySyncRouting = (()=>{
     return null;
   }
   const position=([lat,lng])=>({lat,lng});
-  async function findRoute({from,to,iso,hints,departure,region}){
-    const groups=requirements(hints);
-    const modes=groups.flat();
-    if (!modes.length) return null;
-    const only=mode=>modes.every(m=>m===mode);
-    const travelMode=only('WALKING')?'WALKING':only('TAXI')?'DRIVING':'TRANSIT';
-    if (travelMode==='TRANSIT' && modes.includes('TAXI')) return null;
-    const departureTime=new Date(`${iso}T${departure}:00+09:00`);
+  const compact=value=>norm(value).replace(/[^\p{L}\p{N}]+/gu,'');
+  const genericWords=new Set(['temple','shrine','station','park','area','garden','tower','castle','market','street','district','bridge','village','museum','hall','palace','building','center','centre','mall','japan','south','korea','osaka','kyoto','tokyo','seoul','busan','nara']);
+  function transitDeparture(iso,departure){
+    const time=/^\d{2}:\d{2}$/.test(departure || '')?departure:'09:00';
+    const target=new Date(`${iso}T${time}:00+09:00`);
     const now=Date.now(), day=86400000;
-    if (travelMode==='TRANSIT' && (!Number.isFinite(+departureTime) || +departureTime<now-7*day || +departureTime>now+100*day)) return null;
-    const {Route}=await google.maps.importLibrary('routes');
-    const allowed=[...new Set(modes.flatMap(mode=>mode==='BUS'?['BUS']:mode==='SUBWAY'?['SUBWAY']:mode==='TRAM'?['LIGHT_RAIL']:rail.test(mode)?['TRAIN','SUBWAY','LIGHT_RAIL']:[]))];
+    if (!Number.isFinite(+target)) return {date:new Date(now+2*day),shifted:true};
+    if (+target>=now-6*day && +target<=now+90*day) return {date:target,shifted:false};
+    // Google Transit API rejects dates > ~100 days away; project onto the next matching
+    // weekday (7–13 days ahead) at the same local JST/KST clock time.
+    const targetDow=new Date(`${iso}T12:00:00Z`).getUTCDay();
+    const probe=new Date(now+7*day);
+    const probeIso=probe.toISOString().slice(0,10);
+    const probeDow=new Date(`${probeIso}T12:00:00Z`).getUTCDay();
+    const delta=(targetDow-probeDow+7)%7;
+    const ymd=new Date(Date.parse(`${probeIso}T12:00:00Z`)+delta*day).toISOString().slice(0,10);
+    return {date:new Date(`${ymd}T${time}:00+09:00`),shifted:true};
+  }
+  async function queryMode(Route,{from,to,travelMode,region,departureTime,allowed}){
     const {routes,fallbackInfo}=await Route.computeRoutes({origin:position(from),destination:position(to),travelMode,
       region,language:'en',fields:['path','legs'],polylineQuality:'HIGH_QUALITY',
-      ...(travelMode==='TRANSIT'?{departureTime,computeAlternativeRoutes:true,transitPreference:{allowedTransitModes:allowed}}:{})});
-    if (fallbackInfo) return null;
-    for (const route of routes || []) {
-      const steps=route.legs?.flatMap(leg=>leg.steps || []) || [];
-      const make=(kind,path,line)=>({kind,path:path?.map(coords),line,provider:'google'});
-      const parts=travelMode==='TRANSIT'?steps.filter(s=>!(s.travelMode==='WALKING' && s.distanceMeters===0)).map(s=>{
-        const line=s.transitDetails?.transitLine;
-        return make(kindFor(s),s.path,line?.shortName || line?.name);
-      }):[make(travelMode==='DRIVING'?'TAXI':'WALKING',route.path)];
-      if (!parts.length || !parts.every(p=>p.kind && p.path?.length>=2 && p.path.every(valid) &&
-          (p.path.length>2 || distance(p.path[0],p.path[1])<=200))) continue;
-      if (travelMode==='TRANSIT' && (!groups.every(g=>g.some(mode=>parts.some(p=>sameMode(p.kind,mode)))) ||
-          parts.some(p=>p.kind!=='WALKING' && !modes.some(mode=>sameMode(p.kind,mode))))) continue;
-      // If the sheet specifies a numbered bus or a named service, do not silently substitute another.
-      const text=hints.map(norm).join(' ');
-      const services=[...text.matchAll(/\bbus\s+(\d+[a-z]?(?:-\d+)?)\b|\b(fuji excursion|red line)\b/g)].map(m=>m[1] || m[2]);
-      if (services.some(service=>!parts.some(p=>norm(p.line).includes(service)))) continue;
-      if (distance(from,parts[0].path[0])>180 || distance(to,parts.at(-1).path.at(-1))>180 ||
-          parts.slice(1).some((p,i)=>distance(parts[i].path.at(-1),p.path[0])>180)) continue;
-      return parts;
+      ...(travelMode==='TRANSIT'?{departureTime,computeAlternativeRoutes:true,
+        ...(allowed?.length?{transitPreference:{allowedTransitModes:allowed}}:{})}:{})});
+    return fallbackInfo?[]:(routes || []);
+  }
+  function extractParts(route,travelMode,from,to){
+    const steps=route.legs?.flatMap(leg=>leg.steps || []) || [];
+    const make=(kind,path,line)=>({kind,path:path?.map(coords),line,provider:'google'});
+    const parts=travelMode==='TRANSIT'?steps.filter(s=>!(s.travelMode==='WALKING' && s.distanceMeters===0)).map(s=>{
+      const line=s.transitDetails?.transitLine;
+      return make(kindFor(s),s.path,line?.shortName || line?.name);
+    }):[make(travelMode==='DRIVING'?'TAXI':'WALKING',route.path)];
+    if (!parts.length || !parts.every(p=>p.kind && p.path?.length>=2 && p.path.every(valid) &&
+        (p.path.length>2 || distance(p.path[0],p.path[1])<=200))) return null;
+    if (distance(from,parts[0].path[0])>600 || distance(to,parts.at(-1).path.at(-1))>600 ||
+        parts.slice(1).some((p,i)=>distance(parts[i].path.at(-1),p.path[0])>300)) return null;
+    return parts;
+  }
+  async function findRoute({from,to,iso,hints,departure,region}){
+    const groups=requirements(hints || []);
+    const modes=groups.flat();
+    const straight=distance(from,to);
+    const inferred=!modes.length;
+    const only=mode=>modes.length>0 && modes.every(m=>m===mode);
+    const walkOption=groups.length===1 && modes.includes('WALKING');
+    const taxiOption=groups.length===1 && modes.includes('TAXI');
+    const primaryMode=inferred?(straight<=1500?'WALKING':'TRANSIT'):
+      only('WALKING')?'WALKING':only('TAXI')?'DRIVING':
+      (walkOption && straight<=700)?'WALKING':'TRANSIT';
+    const {Route}=await google.maps.importLibrary('routes');
+    const {date:departureTime,shifted}=transitDeparture(iso,departure);
+    const transitModes=modes.filter(m=>m!=='WALKING' && m!=='TAXI');
+    const allowed=transitModes.length?[...new Set(transitModes.flatMap(mode=>mode==='BUS'?['BUS']:mode==='SUBWAY'?['SUBWAY']:mode==='TRAM'?['LIGHT_RAIL']:rail.test(mode)?['TRAIN','SUBWAY','LIGHT_RAIL']:[]))]:null;
+    const text=(hints || []).map(norm).join(' ');
+    const services=[...text.matchAll(/\bbus\s+(\d+[a-z]?(?:-\d+)?)\b|\b(fuji excursion|red line)\b/g)].map(m=>m[1] || m[2]);
+    const tag=(parts,note)=>note?parts.map(p=>({...p,alternative:p.alternative || note})):parts;
+    const scheduleNote=shifted?'Mapped from a matching weekday schedule; confirm 2027 times with operators.':null;
+    const inferredNote=inferred?'Mapped option (no transport specified in sheet); confirm with operators.':null;
+
+    const tryTransit=async allowedModes=>{
+      const routes=await queryMode(Route,{from,to,travelMode:'TRANSIT',region,departureTime,allowed:allowedModes});
+      let fallback=null;
+      for (const route of routes) {
+        const parts=extractParts(route,'TRANSIT',from,to);
+        if (!parts) continue;
+        const serviceOk=!services.length || services.every(service=>parts.some(p=>norm(p.line).includes(service)));
+        const strictOk=inferred || (groups.every(g=>g.some(mode=>parts.some(p=>sameMode(p.kind,mode)))) &&
+          parts.every(p=>p.kind==='WALKING' || modes.some(mode=>sameMode(p.kind,mode))));
+        if (strictOk && serviceOk) return tag(parts,inferredNote || scheduleNote);
+        if (!fallback && serviceOk) fallback=parts;
+      }
+      return fallback?tag(fallback,'Alternative Google Maps route; confirm line and schedule with operators.'):null;
+    };
+
+    if (primaryMode==='TRANSIT') {
+      const strictResult=await tryTransit(allowed);
+      if (strictResult) return strictResult;
+      if (allowed?.length && !services.length) {
+        const broadResult=await tryTransit(null);
+        if (broadResult) return broadResult;
+      }
+      if (walkOption || straight<=1500) {
+        for (const route of await queryMode(Route,{from,to,travelMode:'WALKING',region})) {
+          const parts=extractParts(route,'WALKING',from,to);
+          if (parts) return tag(parts,inferredNote || (!walkOption?'Walking route suggested by Google Maps.':null));
+        }
+      }
+      if (taxiOption) {
+        for (const route of await queryMode(Route,{from,to,travelMode:'DRIVING',region})) {
+          const parts=extractParts(route,'DRIVING',from,to);
+          if (parts) return tag(parts,'Taxi option; confirm fare and route with driver.');
+        }
+      }
+      return null;
+    }
+    for (const route of await queryMode(Route,{from,to,travelMode:primaryMode,region})) {
+      const parts=extractParts(route,primaryMode,from,to);
+      if (parts) return tag(parts,inferredNote);
     }
     return null;
   }
@@ -85,10 +149,19 @@ window.itinerarySyncRouting = (()=>{
         /\b(?:restoran|restaurant|hotel|konbini)\b.*\b(?:sekitar|near|tbd)\b/i.test(query)) return null;
     const {Place}=await google.maps.importLibrary('places');
     const {places=[]}=await Place.searchByText({textQuery:`${query}, ${region}`,fields:['displayName','location'],maxResultCount:3});
-    const matches=places.filter(place=>place.location && words.every(w=>norm(place.displayName).includes(w)));
-    if (matches.length!==1) return null;
-    const point=coords(matches[0].location);
-    return valid(point)?[query,...point,true]:null;
+    const core=words.filter(w=>!genericWords.has(w));
+    const check=core.length?core:words;
+    const matches=places.filter(place=>{
+      if (!place.location) return false;
+      const d=compact(place.displayName);
+      return check.every(w=>d.includes(compact(w)));
+    });
+    if (!matches.length) return null;
+    // Accept a unique match, or multiple tightly co-located matches (e.g. temple + main hall within 600m).
+    const firstPt=coords(matches[0].location);
+    if (!valid(firstPt)) return null;
+    if (matches.length>1 && matches.slice(1).some(m=>distance(firstPt,coords(m.location))>600)) return null;
+    return [query,...firstPt,true];
   }
   async function run(tasks,limit=2){
     let i=0;
