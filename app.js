@@ -103,7 +103,7 @@ function fujiStop(row) {
 }
 
 function placeQuery(row) {
-  const {activity,vendor}=row;
+  const activity=row.activity || '', vendor=row.vendor || '';
   for (const text of [vendor,activity]) if (text.includes('→')) return text.split('→').at(-1).trim();
   if (routeText(row)) return '';
   return vendor || activity;
@@ -439,8 +439,9 @@ async function sync() {
       const router=window.itinerarySyncRouting;
       const lookups=new Map();
       for (const iso of priority) for (const entry of enrich(iso,candidate.get(iso)).entries) {
+        if (entry.position || entry.mapPin || entry.id || !entry.activity) continue;
         const query=placeQuery(entry);
-        if (!entry.position && !entry.mapPin && query && entry.activity && !entry.id && !lookups.has(`${iso}|${rowKey(entry)}`)) lookups.set(`${iso}|${rowKey(entry)}`,{query,iso});
+        if (query && !lookups.has(`${iso}|${rowKey(entry)}`)) lookups.set(`${iso}|${rowKey(entry)}`,{query,iso});
       }
       await router.run([...lookups].slice(0,10).map(([key,{query,iso}])=>async()=>{
         try { const place=await router.withTimeout(router.resolvePlace(query,iso<='2027-03-29'?'South Korea':'Japan')); if (place) livePlaces.set(key,place); } catch { /* Keep unresolved locations visible in the itinerary. */ }

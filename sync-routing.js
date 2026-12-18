@@ -84,7 +84,7 @@ window.itinerarySyncRouting = (()=>{
     if (!words.length || /^(?:hotel|restoran|restaurant|area|tbd|lunch|dinner|airport|bandara)(?:\s+(?:sekitar|near|area|tbd))?$/i.test(query) ||
         /^(?:restoran|restaurant|hotel)\s+(?:sekitar|near|tbd)\b/i.test(query)) return null;
     const {Place}=await google.maps.importLibrary('places');
-    const {places}=await Place.searchByText({textQuery:`${query}, ${region}`,fields:['displayName','location'],maxResultCount:3});
+    const {places=[]}=await Place.searchByText({textQuery:`${query}, ${region}`,fields:['displayName','location'],maxResultCount:3});
     const matches=places.filter(place=>place.location && words.every(w=>norm(place.displayName).includes(w)));
     if (matches.length!==1) return null;
     const point=coords(matches[0].location);
