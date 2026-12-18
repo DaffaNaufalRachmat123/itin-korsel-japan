@@ -31,6 +31,12 @@ body.showing-itinerary-print { overflow: hidden; }
 .trip-print-paper { box-sizing: border-box; width: 100%; max-width: 742px; margin: auto; padding: 12px; font: 12px/1.35 system-ui; color: #2a2327; }
 .trip-print-day { margin: 0 0 20px; }
 .trip-print-day :is(h1, h2, p, figure, ol) { margin: 0; }
+.trip-print-overview { margin: 0 0 14px; }
+.trip-print-overview :is(h1, p, figure) { margin: 0; }
+.trip-print-overview h1 { font: bold 20px/1.2 system-ui; letter-spacing: normal; }
+.trip-print-overview .trip-print-figure { margin: 6px 0 4px; }
+.trip-print[data-layout=overview] .trip-print-day { margin: 0 0 14px; padding-top: 10px; border-top: 1.5px solid #e4d5dc; }
+.trip-print[data-layout=overview] .trip-print-day h1 { font-size: 16px; }
 .trip-print-heading { break-after: avoid; }
 .trip-print-day h1 { font: bold 20px/1.2 system-ui; letter-spacing: normal; }
 .trip-print-title { color: #81294b; font-weight: 700; }
@@ -75,5 +81,7 @@ body.showing-itinerary-print { overflow: hidden; }
   .printing-itinerary .trip-print-map-mount { --trip-preview-scale: 1 !important; }
   .printing-itinerary .trip-print-day { break-before: page; margin: 0; }
   .printing-itinerary .trip-print-day:first-child { break-before: auto; }
-  .printing-itinerary .trip-print[data-format=text] .trip-print-day { break-before: auto; margin-bottom: 16px; }
+  .printing-itinerary .trip-print[data-format=text] .trip-print-day,
+  .printing-itinerary .trip-print[data-layout=overview] .trip-print-day { break-before: auto; margin-bottom: 14px; }
+  .printing-itinerary .trip-print[data-layout=overview] .trip-print-overview { break-inside: avoid; margin-bottom: 12px; }
 }

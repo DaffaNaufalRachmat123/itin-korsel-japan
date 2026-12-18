@@ -473,21 +473,37 @@ const printAreas={
   '2027-04-01':[['Osaka',117,117,[131,132]],['Nara',118,123],['Kyoto',124,130]],
   '2027-04-02':[['Osaka',135,135],['Kyoto',136,146],['Tokyo',147,152]]
 };
-window.installItineraryPrint({readDays:selected=>[...data].filter(([iso])=>!selected || iso===selected).map(([iso,rows])=>{
+function hubFor(entry,iso,areas,index) {
+  const raw=entry.name || '';
+  const name=raw.includes('→')?raw.split('→').at(-1).trim():raw;
+  if (/soekarno|\bcgk\b/i.test(name)) return 'Jakarta (CGK)';
+  if (/incheon|\bicn\b/i.test(name)) return 'Incheon (ICN)';
+  if (/kansai|\bkix\b/i.test(name)) return 'Kansai (KIX)';
+  if (/narita|\bnrt\b/i.test(name)) return 'Narita (NRT)';
+  if (/haneda|\bhnd\b/i.test(name)) return 'Haneda (HND)';
+  if (entry.fuji && entry.fuji!=='shinjuku' && entry.fuji!=='gyoen') return 'Kawaguchiko';
+  const area=areas?.find(([,lo,hi,extra=[]])=>(index>=lo && index<=hi) || extra.includes(index));
+  if (area?.[0] && !/[→/]/.test(area[0])) return area[0];
+  const dayTitle=dayTitles[iso] || '';
+  if (dayTitle && !dayTitle.includes('→')) return dayTitle.split('·')[0].trim();
+  return name;
+}
+window.installItineraryPrint({tripTitle:'Cherry Blossom · Korea & Japan',readDays:selected=>[...data].filter(([iso])=>!selected || iso===selected).map(([iso,rows])=>{
   const day=enrich(iso,rows), {entries,geometry}=day;
   const number=entry=>entries.indexOf(entry)+1;
   const parts=geometry.map(part=>({...part,from:number(part.from),to:number(part.entry)}));
+  const indexOfId=id=>number(entries.find(e=>e.id===id));
+  const areas=printAreas[iso]?.map(([title,from,to,extra=[]])=>[title,indexOfId(from),indexOfId(to),extra.map(indexOfId)]);
   const items=entries.map((entry,i)=>{
     const links=entry.mapPin?.route || geometry.filter(part=>part.entry===entry);
     return {number:i+1,position:pinPosition(entry),approx:entry.approx || entry.mapPin?.area,
+      place:entry.name,hub:hubFor(entry,iso,areas,i+1),optional:!entry.id && /^airport option:/i.test(entry.activity),
       title:entry.activity,time:[entry.start,entry.end].filter(Boolean).join('–'),
       details:[entry.vendor,entry.mapPin?.note,links.length?modesFor(links):null,links.some(part=>part.alternative)?'Alternative route':null,entry.remarks,entry.pending,entry.idr,entry.local].filter(Boolean).join(' · ')};
   });
-  const indexOfId=id=>number(entries.find(e=>e.id===id));
-  const areas=printAreas[iso]?.map(([title,from,to,extra=[]])=>[title,indexOfId(from),indexOfId(to),extra.map(indexOfId)]);
   const transferTitles=iso==='2027-03-25'?{[`${indexOfId(8)}:${indexOfId(9)}`]:'Seoul → Busan'}:
     iso==='2027-03-30'?{[`${indexOfId(87)}:${indexOfId(90)}`]:'Incheon (ICN) → Kansai (KIX)'}:null;
-  return {date:dayLabel.format(new Date(iso)),title:titleFor(day),items,parts,areas,transferTitles,budget:totals(entries),
+  return {iso,shortDate:dateLabel.format(new Date(iso)),date:dayLabel.format(new Date(iso)),title:titleFor(day),items,parts,areas,transferTitles,budget:totals(entries),
     note:iso==='2027-04-05'?'The airport (Haneda or Narita) and luggage pickup point are undecided.':'Itinerary times are not verified transport schedules.'};
 })});
 
