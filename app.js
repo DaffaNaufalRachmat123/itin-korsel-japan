@@ -124,10 +124,19 @@ function march31Stop(row) {
   if (/kiyomizu/.test(vendor) || (/kiyomizu/.test(activity) && !activity.includes('→'))) return 'kiyomizu';
   if (/nishinomaru/.test(`${activity} ${vendor}`)) return 'nishinomaru';
   if (/osaka castle park/.test(`${activity} ${vendor}`)) return 'castle';
-  if (/osaka castle/.test(`${activity} ${vendor}`) && /makan siang|lunch|restoran/.test(`${activity} ${vendor}`)) return 'lunch';
+  if (/osaka castle/.test(`${activity} ${vendor}`) && /makan siang|lunch|restoran|restaurant/.test(`${activity} ${vendor}`)) return 'lunch';
   if (/kema sakuranomiya/.test(vendor)) return 'sakuranomiya';
+  if (/expocity/.test(vendor) && !activity.includes('→')) return 'expocity';
   if (/shinsekai|tsutenkaku/.test(`${activity} ${vendor}`)) return 'shinsekai';
   if (/sekitar hotel|kembali ke hotel|return to hotel|hotel chuo bridge/.test(`${activity} ${vendor} ${remarks}`)) return 'hotel';
+  return null;
+}
+function april2Stop(row) {
+  const activity=normalize(row.activity), vendor=normalize(row.vendor);
+  if (/tokaido shinkansen/.test(vendor) || /kyoto\s*→\s*tokyo/.test(activity)) return 'tokyo_st';
+  if (/kyoto station/.test(vendor) && /koper|shinkansen/.test(activity)) return 'kyoto_st';
+  if (/ace inn asakusa/.test(vendor) && !activity.includes('→')) return 'hotel';
+  if (/toho cinemas hibiya|tokyo midtown hibiya/.test(vendor) && !activity.includes('→')) return 'hibiya';
   return null;
 }
 
@@ -156,8 +165,10 @@ function transport(row,id) {
   return [null,''];
 }
 
-function stayPlace(row,iso) {
-  const text=normalize(`${row.activity} ${row.vendor} ${row.remarks}`);
+function stayPlace(row,iso,id) {
+  if (id || window.routePinReferences[id] || window.areaPinReferences[id]) return null;
+  const activity=normalize(row.activity), text=normalize(`${row.activity} ${row.vendor} ${row.remarks}`);
+  if (activity.includes('→') && !/kembali ke hotel|return to hotel/.test(activity)) return null;
   const isStay=/hotel chuo bridge|ace inn asakusa|airbnb hongdae|kembali ke hotel|return to hotel|istirahat di hotel|sekitar hotel/.test(text);
   if (!isStay) return null;
   const approx=/sekitar hotel/.test(text);
@@ -178,6 +189,7 @@ function enrich(iso,rows,{original=false}={}) {
   const sameNotes = sameOrder && rows.every((row,i)=>normalize(row.remarks)===normalize(baseline.get(iso)[i].remarks));
   const isFujiDay = rows.some(row=>fujiStop(row)==='kawaguchiko') && rows.some(row=>fujiStop(row)==='park');
   const isKiyomizuDay = iso==='2027-03-31' && rows.some(row=>march31Stop(row)==='kiyomizu');
+  const isApril2HibiyaDay = iso==='2027-04-02' && rows.some(row=>april2Stop(row)==='hibiya');
   const nearbyFujiPlaces=isFujiDay?{'shinjuku gyoen national garden':175,'takeshita street':177,'omotesando':179,'shibuya':181,'shinjuku-tei':183,'kabukicho':184,'jr / tokyo metro':182}:{};
   const entries=rows.map((row,i)=>{
     const id=isKiyomizuDay?null:(referenceId(row) || (sameOrder ? baseline.get(iso)[i].id : null) ||
@@ -188,10 +200,11 @@ function enrich(iso,rows,{original=false}={}) {
     const point=k>=0?korea.stops[k]:null;
     const fuji=isFujiDay?fujiStop(row):null;
     const m31=isKiyomizuDay?march31Stop(row):null;
-    const place=window.fujiRoutes?.places[fuji] || window.march31Routes?.places[m31] || window.routeAnchors[id] || window.placeRows[id] || (point && [point[1],...point[2],point[3]]) || stayPlace(row,iso) || livePlaces.get(`${iso}|${rowKey(row)}`);
+    const a2=isApril2HibiyaDay?april2Stop(row):null;
+    const place=window.fujiRoutes?.places[fuji] || window.march31Routes?.places[m31] || window.april2Routes?.places[a2] || window.routeAnchors[id] || window.placeRows[id] || (point && [point[1],...point[2],point[3]]) || stayPlace(row,iso,id) || livePlaces.get(`${iso}|${rowKey(row)}`);
     const known=id && (sameNotes || normalize(row.remarks)===normalize(baseline.get(iso)?.find(item=>item.id===id)?.remarks));
     const [kind,label]=transport(row,id);
-    const entry={...row,id,fuji,m31,name:place?.[0] || row.vendor || row.activity,position:place?.slice(1,3) || null,approx:!!place?.[3],kind,label,
+    const entry={...row,id,fuji,m31,a2,name:place?.[0] || row.vendor || row.activity,position:place?.slice(1,3) || null,approx:!!place?.[3],kind,label,
       photo:k>=0?window.koreaPhotos[koreaIndex]?.[k]:window.japanPhotos?.[id],
       connection:known?window.japanConnections[id]:null,pending:window.pendingRows[id]};
     if (sameNotes && id) {
@@ -230,11 +243,16 @@ function enrich(iso,rows,{original=false}={}) {
       const trip=window.pinConnections[entry.id];
       const fujiParts=window.fujiRoutes?.legs[`${previous.fuji}:${entry.fuji}`];
       const m31Parts=window.march31Routes?.legs[`${previous.m31}:${entry.m31}`];
+      const a2Parts=isApril2HibiyaDay?(
+        (previous.a2==='kyoto_st' && entry.a2==='tokyo_st')?window.pinConnections[147]?.parts:
+        (previous.a2==='tokyo_st' && entry.a2==='hotel')?window.pinConnections[149]?.parts:
+        window.april2Routes?.legs[`${previous.a2}:${entry.a2}`]
+      ):null;
       const matchingTokyoOption=isFujiDay && before>=0 && after>before &&
         ((!currentTransport.length && [177,179,181,183,184].includes(entry.id)) ||
          (entry.id===182 && normalize(entry.activity)==='shibuya → shinjuku' && normalize(entry.vendor)==='jr / tokyo metro'));
       const tokyoParts=matchingTokyoOption && trip?.parts.map(part=>({...part,alternative:part.alternative || 'Mapped option; confirm the service and times with the operator.'}));
-      const parts=m31Parts || fujiParts || liveRoutes.get(key) || ((sameNotes || sameLeg || matchingTokyoOption) && trip?.from===previous.id && !trip.unavailable?(sameNotes || sameLeg?trip.parts:tokyoParts):null);
+      const parts=a2Parts || m31Parts || fujiParts || liveRoutes.get(key) || ((sameNotes || sameLeg || matchingTokyoOption) && trip?.from===previous.id && !trip.unavailable?(sameNotes || sameLeg?trip.parts:tokyoParts):null);
       if (parts?.length) {
         count++;
         connected.push(...parts.map(part=>({...part,entry,from:previous})));
@@ -273,6 +291,12 @@ function enrich(iso,rows,{original=false}={}) {
         const parts=connected.filter(part=>part.entry===nextPositioned);
         entry.mapPin={position:parts.at(-1)?.path.at(-1) || nextPositioned.position,note:`Approximate arrival point near ${nextPositioned.name}.`,route:parts};
       }
+    } else if (isApril2HibiyaDay && routeText(entry)) {
+      const nextPositioned=entries.slice(entries.indexOf(entry)+1).find(e=>e.position);
+      if (nextPositioned?.position) {
+        const parts=connected.filter(part=>part.entry===nextPositioned);
+        entry.mapPin={position:parts.at(-1)?.path.at(-1) || nextPositioned.position,note:`Approximate arrival point near ${nextPositioned.name}.`,route:parts};
+      }
     } else if (area && byId.get(area[0])?.position) {
       entry.mapPin={position:byId.get(area[0]).position,note:area[1],area:true};
     } else if (entry.id===198 && byId.get(195)?.position) {
@@ -280,7 +304,7 @@ function enrich(iso,rows,{original=false}={}) {
         note:'Reference point in Akihabara, not a check-in location. See the Haneda and Narita airport option pins.'};
     }
   }
-  return {iso,entries,geometry:connected,sameOrder,sameNotes,count,total,unresolved,isFujiDay,isKiyomizuDay};
+  return {iso,entries,geometry:connected,sameOrder,sameNotes,count,total,unresolved,isFujiDay,isKiyomizuDay,isApril2HibiyaDay};
 }
 
 function link(href,label) {
@@ -609,10 +633,15 @@ window.installItineraryPrint({tripTitle:'Cherry Blossom · Korea & Japan',readDa
   const parts=geometry.map(part=>({...part,from:number(part.from),to:number(part.entry)}));
   const indexOfId=id=>number(entries.find(e=>e.id===id));
   const indexOfM31=key=>number(entries.find(e=>e.m31===key));
+  const indexOfA2=key=>number(entries.find(e=>e.a2===key));
   const areas=day.isKiyomizuDay?[
     ['Osaka · Hotel',1,1],
     ['Kyoto · Kiyomizudera',indexOfM31('kiyomizu'),indexOfM31('kiyomizu'),[indexOfM31('kiyomizu')-1].filter(n=>n>1)],
     ['Osaka · Castle, Sakuranomiya & Shinsekai',indexOfM31('lunch'),entries.length,[indexOfM31('lunch')-1].filter(n=>n>indexOfM31('kiyomizu'))]
+  ]:day.isApril2HibiyaDay?[
+    ['Osaka',1,1],
+    ['Kyoto',2,indexOfA2('kyoto_st')],
+    ['Tokyo · Asakusa & Hibiya',indexOfA2('tokyo_st'),entries.length]
   ]:printAreas[iso]?.map(([title,from,to,extra=[]])=>[title,indexOfId(from),indexOfId(to),extra.map(indexOfId)]);
   const items=entries.map((entry,i)=>{
     const links=entry.mapPin?.route || geometry.filter(part=>part.entry===entry);

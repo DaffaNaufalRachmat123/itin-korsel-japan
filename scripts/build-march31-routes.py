@@ -43,7 +43,7 @@ def rail_segment(rel_id, start_coord, end_coord, max_snap=250):
         if not w:
             continue
         rw = w.get('tags', {}).get('railway')
-        if rw not in {'rail', 'subway', 'light_rail', 'tram'}:
+        if rw not in {'rail', 'subway', 'light_rail', 'tram', 'monorail'}:
             continue
         nds = [n for n in w['nodes'] if n in nodes]
         for a, b in zip(nds, nds[1:]):
@@ -137,6 +137,7 @@ nishinomaru = [34.6865, 135.5230]    # Nishinomaru Garden
 castle = [34.6863, 135.5297]         # Osaka Castle Park
 sakuranomiya = [34.7070, 135.5188]   # Kema Sakuranomiya Park
 shinsekai = [34.6525, 135.5063]      # Shinsekai · Tsutenkaku
+expocity = [34.8057, 135.5349]       # LaLaport EXPOCITY / 109 Cinemas Osaka EXPOCITY
 
 # Stations
 st_dobutsuen = [34.648765, 135.504537]
@@ -149,6 +150,12 @@ st_tanimachi4 = [34.682357, 135.517343]
 st_osakajokoen = [34.687759, 135.534377]
 st_sakuranomiya = [34.704824, 135.520298]
 st_shinimamiya = [34.649949, 135.502221]
+st_miyakojima = [34.708948, 135.525861]
+st_dainichi_t = [34.749845, 135.5788]
+st_dainichi_m = [34.748839, 135.578862]
+st_bampaku = [34.806705, 135.530148]
+st_tennoji_t = [34.649426, 135.513566]
+st_tennoji_m = [34.64675, 135.51345]
 
 print('Building rail segments...')
 midosuji_yodo = rail_segment(8028808, st_dobutsuen, st_yodo_m)
@@ -157,6 +164,11 @@ keihan_back = rail_segment(1921059, st_kiyomizu_gojo, st_temmabashi_k)
 tanimachi_t4 = rail_segment(444907, st_temmabashi_t, st_tanimachi4)
 jr_castle_sakura = rail_segment(1864758, st_osakajokoen, st_sakuranomiya)
 jr_sakura_shinimamiya = rail_segment(1864758, st_sakuranomiya, st_shinimamiya)
+tanimachi_dainichi = rail_segment(444907, st_miyakojima, st_dainichi_t)
+monorail_expocity = rail_segment(6011645, st_dainichi_m, st_bampaku)
+monorail_back = monorail_expocity[::-1]
+tanimachi_tennoji = rail_segment(444907, st_dainichi_t, st_tennoji_t)
+midosuji_tennoji = rail_segment(8028808, st_tennoji_m, st_dobutsuen, max_snap=350)
 
 def opt_walk(a, b):
     p = walk_segment(a, b)
@@ -201,6 +213,28 @@ leg_sakura_shinsekai = [
 
 leg_shinsekai_hotel = [mk_walk(walk_segment(shinsekai, hotel))]
 
+leg_sakura_expocity = [
+    p for p in [
+        opt_walk(sakuranomiya, tanimachi_dainichi[0]),
+        mk_rail('SUBWAY', 444907, 'Osaka Metro Tanimachi Line', tanimachi_dainichi),
+        opt_walk(tanimachi_dainichi[-1], monorail_expocity[0]),
+        mk_rail('TRAIN', 6011645, 'Osaka Monorail Main Line', monorail_expocity),
+        opt_walk(monorail_expocity[-1], expocity),
+    ] if p
+]
+
+leg_expocity_hotel = [
+    p for p in [
+        opt_walk(expocity, monorail_back[0]),
+        mk_rail('TRAIN', 6011645, 'Osaka Monorail Main Line', monorail_back),
+        opt_walk(monorail_back[-1], tanimachi_tennoji[0]),
+        mk_rail('SUBWAY', 444907, 'Osaka Metro Tanimachi Line', tanimachi_tennoji),
+        opt_walk(tanimachi_tennoji[-1], midosuji_tennoji[0]),
+        mk_rail('SUBWAY', 8028808, 'Osaka Metro Midosuji Line', midosuji_tennoji),
+        opt_walk(midosuji_tennoji[-1], hotel),
+    ] if p
+]
+
 result = {
     'places': {
         'hotel': ['Hotel Chuo Bridge', *hotel],
@@ -210,6 +244,7 @@ result = {
         'castle': ['Osaka Castle Park', *castle],
         'sakuranomiya': ['Kema Sakuranomiya Park', *sakuranomiya, True],
         'shinsekai': ['Shinsekai · Tsutenkaku', *shinsekai],
+        'expocity': ['LaLaport EXPOCITY · 109 Cinemas', *expocity],
     },
     'legs': {
         'hotel:kiyomizu': leg_hotel_kiyomizu,
@@ -219,6 +254,8 @@ result = {
         'castle:sakuranomiya': leg_castle_sakura,
         'sakuranomiya:shinsekai': leg_sakura_shinsekai,
         'shinsekai:hotel': leg_shinsekai_hotel,
+        'sakuranomiya:expocity': leg_sakura_expocity,
+        'expocity:hotel': leg_expocity_hotel,
     }
 }
 
