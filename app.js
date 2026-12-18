@@ -51,6 +51,7 @@ function readItinerary(csv) {
   for (const [index,line] of lines.entries()) {
     const [label='',start='',end='',activity='',vendor='',idr='',local='',remarks=''] = line;
     if (!activity.trim()) continue;
+    if (/^(?:date|tanggal)$/.test(normalize(label)) && /^(?:activity|aktivitas)$/.test(normalize(activity))) continue;
     const iso = tripDate(label);
     if (!iso) throw new Error(`Unrecognized date on row ${index+2}.`);
     if (iso<'2027-03-24' || iso>'2027-04-05') continue;
